@@ -5,10 +5,11 @@ import { N_ } from './i18n.js';
 export const PROTOCOL_VERSION = 1;
 /** Release version shown to players (title screen, server banner, /healthz). Kept equal to package.json "version"
  * (test/version.test.js); PROTOCOL_VERSION above is the separate wire-format number. */
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.2';
 /** 海克斯模组自身的发布版本：只用于玩家可见的模组标识（启动器公告、标题页徽标与页脚），
  * 与上游引擎 APP_VERSION 分离，避免改模组版本号时破坏插件兼容判断。 */
-export const MOD_VERSION = '0.1.4';
+export const MOD_VERSION = '0.2.4';
+export const UNBANNABLE_BONDS = Object.freeze(['emptyShip', 'maniShip', 'investShip']);
 /** A development build (the public `dev` branch): the title screen, the boot banner and the README say so, and
  * tools/package.mjs refuses to build a release zip from it without --allow-dev. */
 export const DEV_BUILD = /-dev$/.test(APP_VERSION);
@@ -29,6 +30,31 @@ export const MAX_SEATS = 4;
  * server/match/match/watch.js addSpectator).
  */
 export const MAX_SPECTATORS = 2;
+/**
+ * The most spectator seats one server may offer (SP_MAX_SPECTATORS / lobby option `maxSpectators`).
+ * MAX_SPECTATORS stays the default. 0 is not "spectating off".
+ */
+export const SPECTATOR_SEATS_CAP = 8;
+
+/**
+ * A seat count the server may advertise (an integer in 1…SPECTATOR_SEATS_CAP), or null.
+ * @param {unknown} n
+ * @returns {number | null}
+ */
+export function acceptedSpectatorSeats(n) {
+  const v = typeof n === 'number' ? n : NaN;
+  return Number.isSafeInteger(v) && v >= 1 && v <= SPECTATOR_SEATS_CAP ? v : null;
+}
+
+/**
+ * The spectator seats to show or enforce: a configured count, otherwise MAX_SPECTATORS.
+ * An old server that omits the field, and an unusable value (0, junk, above the cap), both land here.
+ * @param {unknown} n
+ * @returns {number}
+ */
+export function spectatorSeatLimit(n) {
+  return acceptedSpectatorSeats(n) ?? MAX_SPECTATORS;
+}
 /**
  * The most candidate layouts one bot prep rehearses (server/match/bot.js arrangeSteps): up to 8 of its own plus the
  * other lineups' (Final Assault damage lineups and spaced plans, co-op alternatives); a delegated rehearsal's answer
@@ -166,8 +192,11 @@ export function layerGainRoom(before, n, { uncap = false } = {}) {
  * multipliers, before the ordered injury effects — barriers, shields, dodges) and server/sim/attack.js (dealHPLose — not
  * the 胄 drone link's pool share, `noHitLimit`, DESIGN §25.13.4). Minions, normal rounds and 联防 are unaffected.
  * 0 / Infinity = off.
+ *
+ * v0.1.8 (用户口径 2026-11-29「解除每帧伤害上限，无尽后期伤害太高会丢伤害」)：限伤在所有模式关闭，恒为 0。判定与
+ * `hitCap` 特效保留，若以后要恢复官方规则，把该值改回 300000 即可。
  */
-export const BOSS_HIT_LIMIT = 300000;
+export const BOSS_HIT_LIMIT = 0;
 
 // Snapshot unit flag bits (DESIGN §8.2)
 export const UF = Object.freeze({

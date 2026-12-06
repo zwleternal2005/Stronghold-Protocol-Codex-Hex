@@ -30,10 +30,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { html, Icon, HexBadge, TierChip, Tooltip, MicroLabel, Fragment } from './components.js';
 import { OperatorImage, Img, BondGlyph, CoinGlyph, GIcon, RichText } from './gameComponents.js';
-import { priceTone, mergeProgress, mergeTarget, shopBlockReason, chessLoadout, offerHeader, briefingBondTip, ownStandIn, standInLoadout, standInLabel, standInTip, standInForText, ownDiyRecord, diyGetter } from './gameLogic.js';
+import { priceTone, mergeProgress, mergeHint, shopBlockReason, chessLoadout, offerHeader, briefingBondTip, ownStandIn, standInLoadout, standInLabel, standInTip, standInForText, ownDiyRecord, diyGetter } from './gameLogic.js';
 import { itemIconUrl, profIconUrl, profMarkUrl, uiUrl, skillIconUrl, skillRecordIconUrl, moduleTypeIconUrl } from './assetUrls.js';
 import { data, localAsset } from '../data.js';
 import { hotkeyLabelOf, useSettings } from './settings.js';
+import { settingsStore } from './settingsStore.js';
 import { themePack } from '../uiTheme.js';
 import { mountThemeCharacter } from './themeCharacter.js';
 import { themeCharacterKey } from '../../../shared/uiTheme.js';
@@ -44,13 +45,47 @@ import { itemText } from './showTags.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
+/** 幸运刷新的四叶草角标（刷新按钮上）。 */
+function CloverGlyph({ className = '' }) {
+  return html`<svg class=${cx('clover', className)} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <circle cx="9.1" cy="8.1" r="4.1" />
+    <circle cx="14.9" cy="8.1" r="4.1" />
+    <circle cx="9.1" cy="13.9" r="4.1" />
+    <circle cx="14.9" cy="13.9" r="4.1" />
+    <path d="M12 16.2c0 2.6-1.1 4.5-3 5.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+  </svg>`;
+}
+
+/**
+ * 刷新按钮：有幸运刷新库存（或幸运儿的强制次数）时贴上四叶草角标，费用显示为 0。
+ * @param {{ reason?:string|null, busy?:boolean, onRefresh:Function, hotkey:string, free:number, charges?:number, price:number, luckyTotal:number }} props
+ */
+function RefreshBtn({ reason = null, busy = false, onRefresh, hotkey, free = 0, charges = 0, price = 1, luckyTotal = 0 }) {
+  const base = reason || (busy ? t('正在刷新…') : t('刷新商店 · {key}', { key: hotkey }));
+  const luckyTitle = t('幸运刷新 ×{n}：下一次刷新必定触发', { n: luckyTotal });
+  // 库存免费；幸运儿的强制次数只是「变成幸运」，那次刷新照常付钱（用户口径）
+  const cost = charges > 0 || free > 0 ? 0 : price;
+  return html`<button type="button" class="toolbtn toolbtn--amber" disabled=${!!reason || busy} onClick=${onRefresh}
+      title=${luckyTotal > 0 ? `${base} · ${luckyTitle}` : base}>
+    <span class="toolbtn__face"><${Icon} name="refresh" /></span>
+    <span class="toolbtn__body"><span class="toolbtn__lbl">${t('刷新')}</span>
+      <small class=${cx('toolbtn__note', luckyTotal > 0 ? 'is-lucky' : free > 0 && 'is-on')}>${luckyTotal > 0 ? t('幸运刷新 ×{n}', { n: luckyTotal }) : t('免费 {free} 次', { free })}</small></span>
+    <strong class="toolbtn__value num" title=${t('本次刷新费用')}>${cost}</strong>
+    ${luckyTotal > 0 ? html`<span class="toolbtn__lucky" aria-hidden="true"><${CloverGlyph} /><b class="num">${luckyTotal}</b></span>` : null}
+    <kbd>${hotkey}</kbd>
+  </button>`;
+}
+
 function PriceHex({ slot, free, poor = false }) {
   const tone = priceTone(slot);
   const price = Number(slot?.price) || 0;
   if (free || price === 0) return html`<span class="scard__free">FREE</span>`;
   // like the original (img_bg_price_not_enough) the price turns grey while the funds don't cover it
-  return html`<${HexBadge} value=${price} tone=${poor ? 'dark' : tone} size="md" class=${cx('scard__price', poor && 'is-poor')}
-    title=${poor ? t('资金不足') : tone === 'discount' ? t('折扣价（原价 {basePrice}）', { basePrice: slot.basePrice }) : tone === 'premium' ? t('加价（原价 {basePrice}）', { basePrice: slot.basePrice }) : t('价格')} />`;
+  return html`<span class="scard__pricetag">
+    ${slot?.strikePrice ? html`<s class="scard__strike num" title=${t('原价')}>${slot.strikePrice}</s>` : null}
+    <${HexBadge} value=${price} tone=${poor ? 'dark' : tone} size="md" class=${cx('scard__price', poor && 'is-poor')}
+    title=${poor ? t('资金不足') : tone === 'discount' ? t('折扣价（原价 {basePrice}）', { basePrice: slot.basePrice }) : tone === 'premium' ? t('加价（原价 {basePrice}）', { basePrice: slot.basePrice }) : t('价格')} />
+  </span>`;
 }
 
 /**
@@ -118,11 +153,8 @@ export function splitShopSlots(slots, layout = null) {
  * Where a merge-completing buy sends the elite (DESIGN §20.11), null when the card completes no merge: the 可晋升 tag's
  * title, and a line of the detail card the first tap opens — a touch screen never shows a title (QA 6b).
  */
-export function mergeHint(priv, chessId) {
-  const prog = mergeProgress(priv, chessId, LOOKUPS.getChess);
-  if (!(prog.copies > 0 && prog.copies + 1 >= prog.need)) return null;
-  return mergeTarget(priv, chessId, LOOKUPS.getChess) ? t('精锐干员将出现在作战区原位置') : t('精锐干员将进入整备区');
-}
+// mergeHint lives in ui/gameLogic/shop.js (gameLogic.js re-exports it); this alias keeps the old import path.
+export { mergeHint };
 
 /**
  * Whether a shop card shows its frost: its own slot's `frozen` (m.private shop.slots[i].frozen) — the 冻结 toggle copies onto
@@ -132,10 +164,12 @@ export function mergeHint(priv, chessId) {
  */
 export const slotFrozen = (slot, toggle = false) => !!slot?.frozen || !!toggle;
 
-/** The armed (first-tapped) card's confirm strip: 确认购买 / 确认选择, or 无法购买 + why. */
-function ArmedTag({ reason, free }) {
+/** The armed (first-tapped) card's confirm strip: 确认购买, or 无法购买 + why. A free reward pick reads the same
+ * 确认购买: the official client's first tap says so for every shop card (docs/research/09-ux-official.md "Buy"),
+ * so neither the DOM bar nor the canvas branches on `free` for the text. */
+function ArmedTag({ reason }) {
   if (reason) return html`<span class="scard__confirm is-no" role="status"><b>${t('无法购买')}</b><small>${reason}</small></span>`;
-  return html`<span class="scard__confirm" role="status"><b>${free ? t('确认选择') : t('确认购买')}</b><small>${t('再次点击')}</small></span>`;
+  return html`<span class="scard__confirm" role="status"><b>${t('确认购买')}</b><small>${t('再次点击')}</small></span>`;
 }
 
 /**
@@ -153,9 +187,15 @@ export function ChessCard({ slot, idx, priv, frozen = false, reason = null, free
   const si = c0 && !dr ? ownStandIn(c0, priv, data.get('backups')) : null;
   const c = dr || si || c0;
   const m = data.get('assets');
+  // 设置 → 外观「卡面技能图标展示」 (shopSkillIcon, default off): the official cards carry no skill icon (the owner,
+  // 2026-11-29); the badge shows the 干员调配 skill only for a player who asks for it
+  // read, not subscribed: ChessCard is also called as a plain function; ShopBar's useSettings() re-renders it on a change
+  const skillIcon = settingsStore.get().shopSkillIcon === true;
   const tier = c?.tier ?? 1;
   const prog = mergeProgress(priv, slot.id, (id) => data.lookup('chess', id));
-  const hint = mergeHint(priv, slot.id);
+  // The same resolver as the pips: the merge need (upgradeNum) lives on the chess record, so the tag would otherwise
+  // fall back to three copies and miss an operator that merges at two (风丸, chess_char_2_11_a).
+  const hint = mergeHint(priv, slot.id, (id) => data.lookup('chess', id));
   const willMerge = !!hint;
   // §37.201: an operator the player already holds (≥ 1 copy on the board, the bench or the temp row) — the official card's
   // repeated-operator effect (autochess_shop_card_item _repeatedFxNode), in 盟约 and 规程 alike (the owner, 2026-11-14)
@@ -181,13 +221,14 @@ export function ChessCard({ slot, idx, priv, frozen = false, reason = null, free
       </span>
       ${face?.layers.map((layer, i) => html`<span key=${`${layer.node.name}:${i}`} class=${cx('scard__prefab-layer', `scard__prefab-layer--${layer.node.name}`)} style=${layer.style} aria-hidden="true"><i style=${layer.image}></i></span>`)}
       ${regCost(slot, free, reason === t('资金不足'), face?.cost?.style)}
+      ${slot.strikePrice ? html`<s class="scard__strike scard__strike--reg num" title=${t('原价')}>${slot.strikePrice}</s>` : null}
       <${OperatorImage} m=${m} chess=${c} portrait ownerId=${priv?.playerId} class="scard__art" />
       ${prog.copies > 0 ? html`<span class="scard__pips" title=${t('已拥有 {copies}/{need}', { copies: prog.copies, need: prog.need })}>
         ${Array.from({ length: prog.need }, (_, i) => html`<i key=${i} class=${i < prog.copies ? 'on' : ''}></i>`)}
       </span>` : null}
       ${si ? html`<span class="scard__standin" data-standin=${si.charId} data-for=${c0.chessId} title=${standInTip(si, c0.name)}>${standInLabel(si)}</span>` : null}
       ${dr ? html`<span class="scard__diy" data-diy=${dr.charId} title=${t('自选编队：{name}（只在你的商店出现）', { name: dr.name })}>${t('自选')}</span>` : null}
-      ${lo?.skill ? html`<${SkillBadge} chess=${c} lo=${lo} standIn=${!!si} />` : null}
+      ${skillIcon && lo?.skill ? html`<${SkillBadge} chess=${c} lo=${lo} standIn=${!!si} />` : null}
       ${face ? html`<span class="scard__namebar" style=${face.namebar}>
         <span class="scard__plate">
           <${Img} src=${profMarkUrl(m, c?.profession)} class="scard__prof" fallback=${html`<span class="scard__prof is-pending" aria-hidden="true"></span>`}
@@ -202,7 +243,7 @@ export function ChessCard({ slot, idx, priv, frozen = false, reason = null, free
       ${repeatFx}
       ${willMerge ? html`<span class="scard__mergetag" title=${hint}>${t('可晋升')}</span>` : null}
       ${frozen ? html`<span class="scard__ice" aria-hidden="true"><${Icon} name="snow" /></span>` : null}
-      ${armed ? html`<${ArmedTag} reason=${reason} free=${free} />` : null}
+      ${armed ? html`<${ArmedTag} reason=${reason} />` : null}
     </button>`;
     return reason && reason !== t('已售出') && !armed ? html`<${Tooltip} text=${reason} block=${true} class="scard-wrap">${button}<//>` : button;
   }
@@ -224,7 +265,7 @@ export function ChessCard({ slot, idx, priv, frozen = false, reason = null, free
     ${si ? html`<span class="scard__standin" data-standin=${si.charId} data-for=${c0.chessId} title=${standInTip(si, c0.name)}>${standInLabel(si)}</span>` : null}
     ${dr ? html`<span class="scard__diy" data-diy=${dr.charId} title=${t('自选编队：{name}（只在你的商店出现）', { name: dr.name })}>${t('自选')}</span>` : null}
     <span class="scard__body">
-      ${lo?.skill ? html`<${SkillBadge} chess=${c} lo=${lo} standIn=${!!si} />` : null}
+      ${skillIcon && lo?.skill ? html`<${SkillBadge} chess=${c} lo=${lo} standIn=${!!si} />` : null}
       <span class="scard__name">${c?.name || slot.id}</span>
       <span class="scard__bonds">
         ${bonds.slice(0, 3).map((b) => {
@@ -241,7 +282,7 @@ export function ChessCard({ slot, idx, priv, frozen = false, reason = null, free
     ${repeatFx}
     ${willMerge ? html`<span class="scard__mergetag" title=${hint}>${t('可晋升')}</span>` : null}
     ${frozen ? html`<span class="scard__ice" aria-hidden="true"><${Icon} name="snow" /></span>` : null}
-    ${armed ? html`<${ArmedTag} reason=${reason} free=${free} />` : null}
+    ${armed ? html`<${ArmedTag} reason=${reason} />` : null}
   </button>`;
   return reason && reason !== t('已售出') && !armed ? html`<${Tooltip} text=${reason} block=${true} class="scard-wrap">${card}<//>` : card;
 }
@@ -292,7 +333,7 @@ export function ItemCard({ slot, idx, frozen = false, reason = null, free = fals
         <span class="scard__name" style=${{ ...face.item.name, color: face.item.nameColor, fontSize: `${face.item.nameFontSize}rem` }}><span class="scard__nametxt">${it?.name || slot.id}</span></span>
       </span>` : html`<span class="scard__namebar"><span class="scard__name">${it?.name || slot.id}</span></span>`}
       ${frozen ? html`<span class="scard__ice" aria-hidden="true"><${Icon} name="snow" /></span>` : null}
-      ${armed ? html`<${ArmedTag} reason=${reason} free=${free} />` : null}
+      ${armed ? html`<${ArmedTag} reason=${reason} />` : null}
     </button>`;
     return reason && reason !== t('已售出') && !armed ? html`<${Tooltip} text=${reason} block=${true} class="scard-wrap">${button}<//>` : button;
   }
@@ -313,7 +354,7 @@ export function ItemCard({ slot, idx, frozen = false, reason = null, free = fals
       <span class="scard__idesc"><${RichText} text=${itemText(it)} /></span>
     </span>
     ${frozen ? html`<span class="scard__ice" aria-hidden="true"><${Icon} name="snow" /></span>` : null}
-    ${armed ? html`<${ArmedTag} reason=${reason} free=${free} />` : null}
+    ${armed ? html`<${ArmedTag} reason=${reason} />` : null}
   </button>`;
   return reason && reason !== t('已售出') && !armed ? html`<${Tooltip} text=${reason} block=${true} class="scard-wrap">${card}<//>` : card;
 }
@@ -378,7 +419,7 @@ function LevelCard({ shop, reason, armed = false, onTap }) {
   const max = lv >= (shop?.maxLevel ?? 6);
   const price = shop?.upgradePrice ?? 0;
   // A theme's shop_level_N sprite carries 「LEVEL」 and the numeral; with it the frame below is only for screen readers
-  return html`<button type="button" class=${cx('lvcard', lvMark, max && 'is-max', reason && 'is-disabled', armed && 'is-armed')} onClick=${() => !reason && onTap()}
+  return html`<button type="button" class=${cx('lvcard', lvMark, max && 'is-max', reason && 'is-disabled', armed && 'is-armed')} onClick=${() => onTap()}
       title=${levelTitle(reason, armed, price)} aria-disabled=${reason ? 'true' : 'false'}
       aria-pressed=${String(!!armed)}>
     ${!max ? html`<${HexBadge} value=${price} tone=${reason && reason !== t('调度中心已达最高等级') ? 'dark' : 'gold'} size="md" class="lvcard__price" />` : null}
@@ -404,7 +445,7 @@ function RegLevelCard({ shop, reason, armed = false, onTap, themeId }) {
   const model = regUpgradeModel(data.get('local')?.groups, themeId, { level: lv, state: max ? 'max' : reason ? 'disable' : 'normal', armed });
   const label = max ? t('已满级') : armed ? t('确认升级') : t('升级');
   return html`<button type="button" class=${cx('lvcard', 'lvcard--reg', 'lvcard--up', max && 'is-max', reason && 'is-disabled', armed && 'is-armed')} data-up=${model.theme} data-lv=${lv}
-      style=${{ '--up-cost': model.cost }} onClick=${() => !reason && onTap()}
+      style=${{ '--up-cost': model.cost }} onClick=${() => onTap()}
       title=${levelTitle(reason, armed, price)} aria-disabled=${reason ? 'true' : 'false'} aria-pressed=${String(!!armed)}>
     <span class="rup">
       ${model.parts.map((p, i) => (p.kind === 'tip' ? html`<span key=${`t${i}`} class="lvcard__label rup__tip" style=${p.style}>${label}</span>`
@@ -465,31 +506,63 @@ export function useTwoTap({ editable, keys }) {
  * 其中1件". Each slot is drawn by its kind: an item slot is an item card (icon, name, tier, description, FREE) — player
  * report #6 after 0.1.0, the items used to be drawn as nameless operator cards — and the header names the offer
  * (gameLogic.offerHeader: 晋升奖励 / the strategy's effect name …; "之后还有 N 项" while more offers wait behind it).
+ * The offer keeps the shop row's slots (community report 「三合一等给的自选商店卡片会被抬高」): `fronts` empty slots, then
+ * the cards in the last operator slots, as the canvas shop (ShopCanvas.shopRewardRow) and the official shop draw them,
+ * and the header in the equipment slot's place, a card's size — the cards keep the shop cards' place and size.
+ * @param {{ fronts?: number, frontFace?: any }} props  frontFace: the face pack's empty card (EmptyArt), as on the shop's
+ *   own empty slots
  */
-export function RewardCards({ offer, priv, editable, onPick, onDetail, onLater, armed, onTap, offBonds = null, reg = false, faceModels = null, facePack = null, still = false, backing = null }) {
+export function RewardCards({ offer, priv, editable, onPick, onDetail, onLater, armed, onTap, offBonds = null, reg = false, faceModels = null, facePack = null, still = false, backing = null,
+  fronts = 0, frontFace = null }) {
   const head = offerHeader(offer);
-  return html`<div class=${cx('shopbar__reward', head.items && 'is-items')} role="group" aria-label=${head.title}>
-    <div class="rwtag">
-      <${Icon} name=${head.icon} class="rwtag__icon" />
-      <b class="rwtag__title">${head.title}</b>
-      <span class="rwtag__micro">${head.micro}</span>
-      <span class="rwtag__sub">${head.sub}</span>
-      ${head.more ? html`<span class="rwtag__sub rwtag__more">${head.more}</span>` : null}
-      <button type="button" class="rwtag__later" onClick=${onLater} title=${t('稍后选择（回合结束后消失）')}><${Icon} name="minus" />${t('稍后')}</button>
+  const lead = Math.max(0, fronts | 0);
+  return html`<${Fragment}>
+    ${lead ? html`<div class="shopbar__rwfronts" aria-hidden="true">${Array.from({ length: lead }, (_, i) => html`<${RewardFront} key=${`f${i}`} reg=${reg} face=${frontFace} />`)}</div>` : null}
+    <div class=${cx('shopbar__reward', head.items && 'is-items')} role="group" aria-label=${head.title}>
+      <div class="rwtag">
+        <${Icon} name=${head.icon} class="rwtag__icon" />
+        <b class="rwtag__title">${head.title}</b>
+        <span class="rwtag__micro">${head.micro}</span>
+        <span class="rwtag__sub">${head.sub}</span>
+        ${head.more ? html`<span class="rwtag__sub rwtag__more">${head.more}</span>` : null}
+        <button type="button" class="rwtag__later" onClick=${onLater} title=${t('稍后选择（回合结束后消失）')}><${Icon} name="minus" />${t('稍后')}</button>
+      </div>
+      <div class="shopbar__rwcards">
+        ${offer.slots.map((s, i) => {
+          if (!s || s.sold) return html`<div key=${`rw${i}`} class=${cx('scard', 'scard--sold', reg && 'scard--reg', s && s.kind === 'item' && 'scard--item')}><span class="scard__soldtxt"><span>${t('已选择')}</span></span></div>`;
+          const kind = s.kind === 'item' ? 'item' : 'chess';
+          const reason = shopBlockReason('reward', { config: data.get('config'), priv, editable, slot: s, ...LOOKUPS });
+          const tier = Math.max(1, Math.min(6, Number((kind === 'item' ? LOOKUPS.getItem(s.id) : LOOKUPS.getChess(s.id))?.tier) || 1));
+          const props = { slot: { ...s, price: 0 }, idx: i, free: true, reason, reg, faceModel: reg ? faceModels?.[kind]?.[tier - 1] : null, facePack, still, backing: reg ? null : backing,
+            armed: armed === armKey('r', i, s), onBuy: onPick, onDetail,
+            onTap: (idx) => onTap('r', idx, s, kind, reason, onPick) };
+          return kind === 'item' ? html`<${ItemCard} key=${`rw${i}:${s.id}`} ...${props} />` : html`<${ChessCard} key=${`rw${i}:${s.id}`} priv=${priv} offBonds=${offBonds} ...${props} />`;
+        })}
+      </div>
     </div>
-    <div class="shopbar__rwcards">
-      ${offer.slots.map((s, i) => {
-        if (!s || s.sold) return html`<div key=${`rw${i}`} class=${cx('scard', 'scard--sold', reg && 'scard--reg', s && s.kind === 'item' && 'scard--item')}><span class="scard__soldtxt"><span>${t('已选择')}</span></span></div>`;
-        const kind = s.kind === 'item' ? 'item' : 'chess';
-        const reason = shopBlockReason('reward', { config: data.get('config'), priv, editable, slot: s, ...LOOKUPS });
-        const tier = Math.max(1, Math.min(6, Number((kind === 'item' ? LOOKUPS.getItem(s.id) : LOOKUPS.getChess(s.id))?.tier) || 1));
-        const props = { slot: { ...s, price: 0 }, idx: i, free: true, reason, reg, faceModel: reg ? faceModels?.[kind]?.[tier - 1] : null, facePack, still, backing: reg ? null : backing,
-          armed: armed === armKey('r', i, s), onBuy: onPick, onDetail,
-          onTap: (idx) => onTap('r', idx, s, kind, reason, onPick) };
-        return kind === 'item' ? html`<${ItemCard} key=${`rw${i}:${s.id}`} ...${props} />` : html`<${ChessCard} key=${`rw${i}:${s.id}`} priv=${priv} offBonds=${offBonds} ...${props} />`;
-      })}
-    </div>
+  <//>`;
+}
+
+/**
+ * An empty operator slot in front of the reward cards: the face pack's empty card, as the shop's own empty slots and the
+ * canvas's reward row show it; a bare inert frame without a pack (the lite package). Decoration (its row is aria-hidden):
+ * no label, no tap.
+ * @param {{ reg?: boolean, face?: any }} props
+ */
+function RewardFront({ reg = false, face = null }) {
+  return html`<div class=${cx('scard', 'scard--sold', 'scard--empty', 'scard--vacant', 'scard--rwfront', reg && 'scard--reg', face && 'has-empty-art')}>
+    <${EmptyArt} face=${face} reg=${reg} />
   </div>`;
+}
+
+/**
+ * How many empty slots go in front of a reward offer's cards: the shop row's operator slots and its equipment slot (the
+ * lone empty one included, as ShopBar draws it) less the offer's cards and the header's slot. A longer offer (a 6-card
+ * 精锐版一次性促销券) grows the row, as on the canvas.
+ * @param {number} chessSlots @param {number} itemCards @param {number} offerSlots
+ */
+export function rewardFronts(chessSlots, itemCards, offerSlots) {
+  return Math.max(0, (chessSlots | 0) + (itemCards | 0) - (offerSlots | 0) - 1);
 }
 
 /**
@@ -515,10 +588,14 @@ function FundsChar({ character }) {
 }
 
 /**
- * 规程: the shop cluster grows leftwards with its slots. Its scale (css --reg-k-max, 1.3 on a desktop) shrinks towards 1
- * so the cluster never runs under the bottom-left corner buttons (.gm__corner): five operator slots, the equipment slot,
- * the level box and the character card are wider than 1.3× allows at 16:9. A narrow screen keeps its own --reg-k-max (1).
+ * 规程: the shop cluster grows leftwards with its slots. Its scale (css --reg-k-max, 1.3) shrinks so the cluster never
+ * runs under the bottom-left corner buttons (.gm__corner): five operator slots, the equipment slot, the level box and
+ * the character card are wider than 1.3× allows at 16:9. Every screen size works the same way (the owner, 2026-11-29:
+ * a phone's shop had been capped at 1× with 60 % cards); a narrow phone goes below 1× (down to REG_K_MIN) instead of
+ * wrapping, and the drawn cluster never takes more than REG_H_SHARE of the screen's height.
  */
+const REG_K_MIN = 0.6;
+const REG_H_SHARE = 0.42;
 function useRegFit(clusterRef, on) {
   useLayoutEffect(() => {
     const el = clusterRef.current;
@@ -529,11 +606,13 @@ function useRegFit(clusterRef, on) {
         const corner = document.querySelector('.gm__corner');
         const host = el.parentElement;
         const w = el.offsetWidth;
-        if (kMax <= 1 || !corner || !host || !w) { el.style.removeProperty('--reg-k'); return; }
+        const h = el.offsetHeight;
+        if (!corner || !host || !w) { el.style.removeProperty('--reg-k'); return; }
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 100;
         const right = host.getBoundingClientRect().right - (parseFloat(getComputedStyle(host).paddingRight) || 0);
         const avail = right - corner.getBoundingClientRect().right - 0.12 * rem;
-        el.style.setProperty('--reg-k', String(Math.max(1, Math.min(kMax, avail / w)).toFixed(3)));
+        const kH = h > 0 ? (REG_H_SHARE * (globalThis.innerHeight || 1080)) / h : kMax;
+        el.style.setProperty('--reg-k', String(Math.max(REG_K_MIN, Math.min(kMax, avail / w, kH)).toFixed(3)));
       } catch { /* layout not ready */ }
     };
     fit();
@@ -572,8 +651,41 @@ function RemainTile({ remaining, slotLeft, slotMax, slotPrice, funds, editable, 
   </button>`;
 }
 
+/**
+ * 「转职商店」块：与同排按钮等大，点开按盟约分组的装备列表（借盟约用），也是变形同构体本体的购买入口。
+ * 定价与货架无关，故这里只显示入口文案，价格在弹窗里逐件给出。
+ */
+function MorphTile({ editable, funds, bodyPrice, onOpen }) {
+  const poor = funds < bodyPrice;
+  const title = editable ? t('转职商店 · 借盟约的装备与变形同构体') : t('当前阶段无法开设转职商店');
+  return html`<button type="button" class=${cx('toolbtn', 'toolbtn--morph', 'shopbar__morph')}
+      disabled=${!editable || !onOpen} onClick=${editable && onOpen ? onOpen : undefined} title=${title}>
+    <span class="toolbtn__face"><${Icon} name="link" /></span>
+    <span class="toolbtn__body">
+      <span class="toolbtn__lbl">${t('转职商店')}</span>
+      <small class=${cx('toolbtn__note', poor && 'is-poor')}>${t('变形同构体 {price} 资金', { price: bodyPrice })}</small>
+    </span>
+    <strong class="toolbtn__value">${t('开')}</strong>
+  </button>`;
+}
+
+export function ModShopTools({ priv, editable, commandTile, onBuySlot, onMorphShop }) {
+  const shop = priv?.shop || {};
+  const funds = Number(priv?.funds) || 0;
+  const remaining = Math.max(0, (priv?.deployCap ?? 8) - (priv?.deployCount ?? 0));
+  const slotPrice = Number(shop.deploySlotPrice ?? 15);
+  const slotMax = Number(shop.deploySlotMax ?? 9);
+  const slotLeft = Math.max(0, slotMax - Number(shop.deploySlotBought ?? 0));
+  return html`<${Fragment}>
+    <div class="shopbar__command">${commandTile}</div>
+    <${MorphTile} editable=${editable} funds=${funds} bodyPrice=${Number(shop.morph?.bodyPrice) || 10} onOpen=${onMorphShop} />
+    <${RemainTile} remaining=${remaining} slotLeft=${slotLeft} slotMax=${slotMax} slotPrice=${slotPrice} funds=${funds}
+      editable=${editable} onBuySlot=${onBuySlot} />
+  <//>`;
+}
+
 export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onCollapse, onBuy, onLevel, onRefresh, onFreeze, onBuySlot = null, commandTile = null, onDetail, onDetailClose, onRefuse, barRef,
-  reward = null, onReward, onRewardLater, onArm = null, offBonds = null }) {
+  reward = null, onReward, onRewardLater, onArm = null, offBonds = null, onMorphShop = null }) {
   const settings = useSettings();
   const themeCharacter = themePack(settings?.uiTheme)?.character || null;
   // the 规程 shop in 规程, and in every version with 乌萨斯齐心团 / 可露希尔 (§37.206)
@@ -605,17 +717,21 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   const { chess: chessSlots, item: itemSlots } = splitShopSlots(slots, layout);
   const frozen = !!shop.frozen;
   const funds = Number(priv?.funds) || 0;
-  const remaining = Math.max(0, (priv?.deployCap ?? 8) - (priv?.deployCount ?? 0));
   const lvReason = shopBlockReason('levelUp', { config: data.get('config'), priv, editable });
   const refReason = shopBlockReason('refresh', { config: data.get('config'), priv, editable });
   const frzReason = editable ? null : shopBlockReason('freeze', { config: data.get('config'), priv, editable });
   const free = Number(shop.freeRefreshes) || 0;
-  // 额外上阵栏位（g.buySlot）：单价 / 整局累计上限 / 已购数量由服务端下发
-  const slotPrice = Number(shop.deploySlotPrice ?? 15);
-  const slotMax = Number(shop.deploySlotMax ?? 9);
-  const slotBought = Number(shop.deploySlotBought ?? 0);
-  const slotLeft = Math.max(0, slotMax - slotBought);
+  // 幸运刷新：库存 + 幸运儿 本休整阶段剩余的强制次数
+  const luckyTotal = Math.max(0, Number(shop.lucky) || 0) + Math.max(0, Number(shop.luckyForced) || 0);
+  const glitch = shop.luckyKind === 'glitch';
+  // 幸运商店可能整店都是装备：整排按 kind 渲染，不塞进右侧窄装备列（用户口径：整店格子合成一个池）
+  const luckyShop = !!shop.luckyKind;
+  const mixedSlots = luckyShop ? slots.map((s, i) => ({ s, i })) : null;
+  const slotTierIndex = (s) => Math.max(1, Math.min(6, Number(data.lookup(s?.kind === 'item' ? 'items' : 'chess', s?.id)?.tier) || 1)) - 1;
   const showReward = !!(reward && Array.isArray(reward.slots) && reward.slots.length);
+  // the reward row keeps the shop row's slots: its operator slots and its equipment slot (one drawn empty when the layout
+  // has one and no card is there, as below)
+  const fronts = showReward ? rewardFronts(chessSlots.length, itemSlots.length || (layout?.item === 0 ? 0 : 1), reward.slots.length) : 0;
 
   // A completed upgrade changes the level, so its confirmation cannot carry into the next upgrade.
   const levelKey = `lv:${shop.level ?? 1}`;
@@ -639,13 +755,20 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
   /** First tap arms + opens the detail; the second buys (or says why it can't). */
   const tapCard = (kind, idx, slot, detailKind, reason, buy) => {
     const key = armKey(kind, idx, slot);
-    if (armed !== key) { setArmed(key); onDetail(slot.id, detailKind, detailKind === 'chess' ? mergeHint(priv, slot.id) : null); return; }
+    if (armed !== key) { setArmed(key); onDetail(slot.id, detailKind, detailKind === 'chess' ? mergeHint(priv, slot.id, (id) => data.lookup('chess', id)) : null); return; }
     if (reason) { onRefuse?.(reason); return; }
     setArmed(null);
     onDetailClose?.();
     buy(idx);
   };
   const tapLevel = () => {
+    // A blocked 升级 (资金不足 / 调度中心已达最高等级) says why, as a refused card tap does: the official panel keeps a
+    // hotspot of its own in that state (group_upgrade/group_disable/hotspot), and the canvas shop answers the same way.
+    if (lvReason) {
+      if (armed === levelKey) setArmed(null);
+      onRefuse?.(lvReason);
+      return;
+    }
     if (armed !== levelKey) { setArmed(levelKey); return; }
     setArmed(null);
     onLevel();
@@ -669,42 +792,39 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
     const shown = regulationCharacter(groups, themeCharacter);
     const hasChar = !!themeCharacterKey(shown);
     const chrome = regChromeUrls(groups, { themeId: settings?.uiTheme });
-    return html`<${Fragment}><${ShopBackdrop} model=${backdrop} /><section class=${cx('shopbar', 'shopbar--reg', frozen && 'is-frozen', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed')} style=${regChromeStyle(chrome)}
-        data-reg-theme=${regChromeTheme(groups, settings?.uiTheme) || undefined} ref=${barRef} aria-label=${t('调度中心')}>
+    return html`<${Fragment}><${ShopBackdrop} model=${backdrop} /><section class=${cx('shopbar', 'shopbar--reg', frozen && 'is-frozen', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', glitch && 'is-glitch')} data-lucky=${shop.luckyKind || undefined} style=${regChromeStyle(chrome)}
+        data-reg-theme=${faceTheme || undefined} ref=${barRef} aria-label=${t('调度中心')}>
       <div class="shopbar__cluster" ref=${clusterRef}>
         <div class="shopbar__tools shopbar__tools--compact">
-          <div class="shopbar__command">${commandTile}</div>
-          <${RemainTile} remaining=${remaining} slotLeft=${slotLeft} slotMax=${slotMax} slotPrice=${slotPrice} funds=${funds}
-            editable=${editable} onBuySlot=${onBuySlot} />
+          <${ModShopTools} priv=${priv} editable=${editable} commandTile=${commandTile} onBuySlot=${onBuySlot} onMorphShop=${onMorphShop} />
           <button type="button" class=${cx('toolbtn', 'toolbtn--ice', frozen && 'is-on')} disabled=${!!frzReason} onClick=${onFreeze}
             title=${frzReason || (frozen ? t('解冻商店 · {key}', { key: hk.freeze }) : t('冻结商店（下回合保留） · {key}', { key: hk.freeze }))}>
             <span class="toolbtn__face"><${Icon} name="snow" /></span>
             <span class="toolbtn__body"><span class="toolbtn__lbl">${frozen ? t('解冻') : t('冻结')}</span><small class="toolbtn__note">${frozen ? t('保留至下回合') : t('锁定当前商店')}</small></span>
             <strong class="toolbtn__value">${frozen ? t('开') : t('关')}</strong><kbd>${hk.freeze}</kbd>
           </button>
-          <button type="button" class="toolbtn toolbtn--amber" disabled=${!!refReason || refreshBusy} onClick=${onRefresh} title=${refReason || (refreshBusy ? t('正在刷新…') : t('刷新商店 · {key}', { key: hk.refresh }))}>
-            <span class="toolbtn__face"><${Icon} name="refresh" /></span>
-            <span class="toolbtn__body"><span class="toolbtn__lbl">${t('刷新')}</span>
-              <small class=${cx('toolbtn__note', free > 0 && 'is-on')}>${t('免费 {free} 次', { free })}</small></span>
-            <strong class="toolbtn__value num" title=${t('本次刷新费用')}>${free > 0 ? 0 : (shop.refreshPrice ?? 1)}</strong>
-            <kbd>${hk.refresh}</kbd>
-          </button>
+          <${RefreshBtn} reason=${refReason} busy=${refreshBusy} onRefresh=${onRefresh} hotkey=${hk.refresh} free=${free} charges=${Number(shop.lucky) || 0} price=${shop.refreshPrice ?? 1} luckyTotal=${luckyTotal} />
         </div>
         <div class="shopbar__row">
           <${RegLevelCard} shop=${shop} reason=${lvReason} armed=${armed === levelKey} onTap=${tapLevel} themeId=${settings?.uiTheme} />
           ${showReward ? html`<${RewardCards} offer=${reward} priv=${priv} editable=${editable} onPick=${onReward} onDetail=${onDetail} onLater=${onRewardLater}
-              armed=${armed} onTap=${tapCard} offBonds=${offBonds} reg=${true} faceModels=${faceModels} facePack=${facePack} still=${still} />`
+              armed=${armed} onTap=${tapCard} offBonds=${offBonds} reg=${true} faceModels=${faceModels} facePack=${facePack} still=${still} fronts=${fronts} frontFace=${emptyFace} />`
             : html`<div class="shopbar__cards">
-            ${chessSlots.map(({ s, i }) => {
+            ${(mixedSlots || chessSlots).map(({ s, i }) => {
               if (!s) return html`<${EmptyCard} key=${`e${i}`} reg=${true} face=${emptyFace} />`;
-              if (s.sold) return html`<${SoldCard} key=${`s${i}`} reg=${true} face=${emptyFace} />`;
+              if (s.sold) return html`<${SoldCard} key=${`s${i}`} item=${s.kind === 'item'} reg=${true} face=${emptyFace} />`;
               const reason = shopBlockReason('buy', { config: data.get('config'), priv, editable, slot: s, ...LOOKUPS });
+              if (s.kind === 'item') {
+                return html`<${ItemCard} key=${`i${i}:${s.id}`} slot=${s} idx=${i} frozen=${slotFrozen(s, frozen)} onBuy=${onBuy} onDetail=${onDetail} reason=${reason}
+                  reg=${true} faceModel=${faceModels?.item?.[slotTierIndex(s)]} facePack=${facePack} still=${still}
+                  armed=${armed === armKey('i', i, s)} onTap=${editable ? (idx) => tapCard('i', idx, s, 'item', reason, onBuy) : null} />`;
+              }
               return html`<${ChessCard} key=${`c${i}:${s.id}`} slot=${s} idx=${i} priv=${priv} frozen=${slotFrozen(s, frozen)} onBuy=${onBuy} onDetail=${onDetail} offBonds=${offBonds}
-                  reg=${true} faceModel=${faceModels?.chess?.[Math.max(1, Math.min(6, Number(data.lookup('chess', s.id)?.tier) || 1)) - 1]} facePack=${facePack} still=${still}
+                  reg=${true} faceModel=${faceModels?.chess?.[slotTierIndex(s)]} facePack=${facePack} still=${still}
                   reason=${reason} armed=${armed === armKey('c', i, s)} onTap=${editable ? (idx) => tapCard('c', idx, s, 'chess', reason, onBuy) : null} />`;
             })}
           </div>`}
-          ${showReward ? null : html`<div class="shopbar__item">
+          ${showReward || luckyShop ? null : html`<div class="shopbar__item">
             ${itemSlots.length
               ? itemSlots.map(({ s, i }) => {
                 if (!s) return html`<${EmptyCard} key=${`ie${i}`} item=${true} reg=${true} face=${emptyFace} />`;
@@ -729,39 +849,35 @@ export function ShopBar({ priv, editable, collapsed, refreshBusy = false, onColl
     </section><//>`;
   }
 
-  return html`<${Fragment}><${ShopBackdrop} model=${backdrop} /><section class=${cx('shopbar', frozen && 'is-frozen', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed')} ref=${barRef} aria-label=${t('调度中心')}>
+  return html`<${Fragment}><${ShopBackdrop} model=${backdrop} /><section class=${cx('shopbar', frozen && 'is-frozen', !editable && 'is-locked', showReward && 'has-reward', armed && 'has-armed', glitch && 'is-glitch')} data-lucky=${shop.luckyKind || undefined} ref=${barRef} aria-label=${t('调度中心')}>
     <div class="shopbar__tools shopbar__tools--compact">
-          <div class="shopbar__command">${commandTile}</div>
-      <${RemainTile} remaining=${remaining} slotLeft=${slotLeft} slotMax=${slotMax} slotPrice=${slotPrice} funds=${funds}
-        editable=${editable} onBuySlot=${onBuySlot} />
+      <${ModShopTools} priv=${priv} editable=${editable} commandTile=${commandTile} onBuySlot=${onBuySlot} onMorphShop=${onMorphShop} />
       <button type="button" class=${cx('toolbtn', 'toolbtn--ice', frozen && 'is-on')} disabled=${!!frzReason} onClick=${onFreeze}
         title=${frzReason || (frozen ? t('解冻商店 · {key}', { key: hk.freeze }) : t('冻结商店（下回合保留） · {key}', { key: hk.freeze }))}>
         <span class="toolbtn__face"><${Icon} name="snow" /></span>
         <span class="toolbtn__body"><span class="toolbtn__lbl">${frozen ? t('解冻') : t('冻结')}</span><small class="toolbtn__note">${frozen ? t('保留至下回合') : t('锁定当前商店')}</small></span>
         <strong class="toolbtn__value">${frozen ? t('开') : t('关')}</strong><kbd>${hk.freeze}</kbd>
       </button>
-      <button type="button" class="toolbtn toolbtn--amber" disabled=${!!refReason || refreshBusy} onClick=${onRefresh} title=${refReason || (refreshBusy ? t('正在刷新…') : t('刷新商店 · {key}', { key: hk.refresh }))}>
-        <span class="toolbtn__face"><${Icon} name="refresh" /></span>
-        <span class="toolbtn__body"><span class="toolbtn__lbl">${t('刷新')}</span>
-          <small class=${cx('toolbtn__note', free > 0 && 'is-on')}>${t('免费 {free} 次', { free })}</small></span>
-        <strong class="toolbtn__value num" title=${t('本次刷新费用')}>${free > 0 ? 0 : (shop.refreshPrice ?? 1)}</strong>
-        <kbd>${hk.refresh}</kbd>
-      </button>
+      <${RefreshBtn} reason=${refReason} busy=${refreshBusy} onRefresh=${onRefresh} hotkey=${hk.refresh} free=${free} charges=${Number(shop.lucky) || 0} price=${shop.refreshPrice ?? 1} luckyTotal=${luckyTotal} />
     </div>
     <div class="shopbar__row">
       <${LevelCard} shop=${shop} reason=${lvReason} armed=${armed === levelKey} onTap=${tapLevel} />
       ${showReward ? html`<${RewardCards} offer=${reward} priv=${priv} editable=${editable} onPick=${onReward} onDetail=${onDetail} onLater=${onRewardLater}
-          armed=${armed} onTap=${tapCard} offBonds=${offBonds} backing=${covenantBacking} />`
+          armed=${armed} onTap=${tapCard} offBonds=${offBonds} backing=${covenantBacking} fronts=${fronts} frontFace=${emptyFace} />`
         : html`<div class="shopbar__cards">
-        ${chessSlots.map(({ s, i }) => {
+        ${(mixedSlots || chessSlots).map(({ s, i }) => {
           if (!s) return html`<${EmptyCard} key=${`e${i}`} face=${emptyFace} />`;
-          if (s.sold) return html`<${SoldCard} key=${`s${i}`} face=${emptyFace} />`;
+          if (s.sold) return html`<${SoldCard} key=${`s${i}`} item=${s.kind === 'item'} face=${emptyFace} />`;
           const reason = shopBlockReason('buy', { config: data.get('config'), priv, editable, slot: s, ...LOOKUPS });
+          if (s.kind === 'item') {
+            return html`<${ItemCard} key=${`i${i}:${s.id}`} slot=${s} idx=${i} frozen=${slotFrozen(s, frozen)} onBuy=${onBuy} onDetail=${onDetail} reason=${reason}
+              backing=${covenantBacking} armed=${armed === armKey('i', i, s)} onTap=${editable ? (idx) => tapCard('i', idx, s, 'item', reason, onBuy) : null} />`;
+          }
           return html`<${ChessCard} key=${`c${i}:${s.id}`} slot=${s} idx=${i} priv=${priv} frozen=${slotFrozen(s, frozen)} onBuy=${onBuy} onDetail=${onDetail} offBonds=${offBonds}
               backing=${covenantBacking} reason=${reason} armed=${armed === armKey('c', i, s)} onTap=${editable ? (idx) => tapCard('c', idx, s, 'chess', reason, onBuy) : null} />`;
         })}
       </div>`}
-      ${showReward ? null : html`<div class="shopbar__item">
+      ${showReward || luckyShop ? null : html`<div class="shopbar__item">
         ${itemSlots.length
           ? itemSlots.map(({ s, i }) => {
             if (!s) return html`<${EmptyCard} key=${`ie${i}`} item=${true} face=${emptyFace} />`;

@@ -1,17 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { makeBattle, chessRec } from './helpers/battleHarness.js';
+import { makeBattle } from './helpers/battleHarness.js';
 import { compactResult, resultDigest } from '../server/sim/spec.js';
 import { MatchReports } from '../server/match/match/reports.js';
 import { MatchClientCombat } from '../server/match/match/clientCombat.js';
 import { layerGainRoom } from '../shared/constants.js';
 import { REGULATION_INSTALLERS } from '../server/sim/content/garrisons/regulation.js';
 import { payHammers } from '../server/sim/content/bonds/core.js';
+import { DataSource } from '../server/sim/simdata.js';
 import { gameData, setGameData } from '../server/sim/content/support/index.js';
+import { Match } from '../server/match/Match.js';
+import { getVersionData } from '../server/data.js';
+import { VirtualScheduler } from '../server/match/scheduler.js';
 import { readFileSync } from 'node:fs';
 import { validateC2S } from '../shared/protocol.js';
 import { validateClientResult } from '../server/match/fields.js';
-import { MatchSettle } from '../server/match/match/settle.js';
 
 const trait = { eventType: 'IN_BATTLE', bb: { bond_add_count: 20000 }, bbStr: { bond_type: 'bond_by_id', bond_id: 'bond_a' } };
 const tempTrait = { eventType: 'IN_BATTLE', bb: { bond_add_as_tmp: 1, bond_add_count: 20001 }, bbStr: { bond_type: 'bond_by_id', bond_id: 'bond_a' } };
@@ -89,21 +92,26 @@ test('真实规程临时特质和替补输入触发服务端接管', () => {
   assert.equal(MatchClientCombat.prototype._authorityFor.call(ctx, { kind: 'normal', players: ['p1'], spec: spec(true) }), null);
 });
 
-test('替补入场实际安装规程临时层特质', (t) => {
+test('开战特质只在开战时发放临时层，替补晚入场不重复发放', (t) => {
+  const version = getVersionData('act3autochess@V3_1', { log: { warn() {}, error() {} } });
   const previous = gameData();
-  const garrisons = JSON.parse(readFileSync(new URL('../data/versions/act3autochess-v3_1/garrisons.json', import.meta.url), 'utf8'));
-  setGameData({ ...previous, garrisons });
+  setGameData(version);
   t.after(() => setGameData(previous));
-  const benchRec = chessRec({ id: 'bench_op', bonds: ['ursusShip'] });
-  benchRec.garrisonIds = ['garrison_13_a'];
-  const h = makeBattle({ defs: { chess: { bench_op: benchRec } }, players: [{ playerId: 'p1', seat: 0, side: 'L',
-    units: [], bench: [{ uid: 2, idx: 0, kind: 'chess', chessId: 'bench_op', bonds: ['ursusShip'] }],
-    bonds: { ursusShip: { active: true, layers: 0 } } }] });
-  h.b.start();
-  const unit = h.b._createAllyFromInput(h.b.getPlayer('p1'), { ...h.b.getPlayer('p1').input.bench[0], row: 10, col: 5, abs: true });
-  h.b._setupUnit(unit);
-  h.b._installGarrisonLate(unit);
-  assert.equal(h.b._perPlayer.p1.tempLayerGains.ursusShip, 4);
+  assert.equal(version.garrisons.garrison_13_a.effectKey, 'act3autochess_gar_event_battlestart');
+  const data = new DataSource(version);
+  const flags = { layerGainsEnabled: true };
+  const player = { playerId: 'p1', seat: 0, side: 'L', bonds: { ursusShip: { active: true, layers: 0 } } };
+  const entry = { uid: 2, idx: 0, kind: 'chess', chessId: 'chess_char_1_16_a' };
+  const onBoard = { ...entry, row: 10, col: 5, abs: true };
+  const starting = makeBattle({ data, flags, players: [{ ...player, units: [onBoard] }] });
+  starting.b.start();
+  assert.equal(starting.b.tempLayers('p1', 'ursusShip'), 4);
+  const late = makeBattle({ data, flags, players: [{ ...player, units: [], bench: [entry] }] });
+  late.b.start();
+  const unit = late.b._createAllyFromInput(late.b.getPlayer('p1'), onBoard);
+  late.b._setupUnit(unit);
+  late.b._installGarrisonLate(unit);
+  assert.equal(late.b.tempLayers('p1', 'ursusShip'), 0);
 });
 
 test('明确禁用层数的联防和首领战不因解除上限转为服务端权威', () => {
@@ -154,17 +162,29 @@ test('安全整数以内完整传输，溢出明确拒绝，摘要不掩盖结�
   assert.notEqual(resultDigest(report({}, { bond_a: 0.99999 })).json, resultDigest(report({}, { bond_a: 1 })).json);
 });
 
-test('结算完整交付临时层且结算后清理', () => {
-  const p = { playerId: 'p1', lp: 10, layers: {}, bounties: [], creditedKills: 0,
-    stats: { lpLost: 0, leaks: 0, kills: 0, dmgDealt: 0, healing: 0, perfectRounds: 0 }, recompute() {} };
-  let observed;
-  const m = { gd: { bond: () => ({}), lpCapPerRound: 10 }, globalSettings: { bondLayerUncap: true }, order: [p],
-    lastResults: new Map([['p1', report({ bond_a: 20000 }, { bond_a: 20001 }).perPlayer.p1]]),
-    alivePlayers: () => [p], _stopClientCombat() {}, _charDamageTickers() {}, eliminateBroken() {},
-    dispatch(_p, hook) { if (hook === 'onBattleResult') observed = p.tempLayers.bond_a; },
-    fields: [], watchers: new Map(), markPublic() {}, setDeadline() {}, soloUntimed: true };
-  MatchSettle.prototype.settle.call(m, null, null);
-  assert.equal(p.layers.bond_a, 20000);
-  assert.equal(observed, 20001);
-  assert.equal(p.tempLayers, undefined);
+test('临时盟约层完整交付，下一次备战开始时结算后清除', () => {
+  const match = new Match({ mode: 'solo', difficulty: 'NORMAL', modeId: 'mode_single_1', seed: 11,
+    scheduler: new VirtualScheduler(), seats: [{ seat: 0, playerId: 'p1', name: '测试博士', connected: true }],
+    data: getVersionData('act3autochess@V3_1', { log: { warn() {}, error() {} } }),
+    globalSettings: { bondLayerUncap: true }, send() {}, broadcast() {}, onEnd() {} });
+  try {
+    const player = match.players.get('p1');
+    const dispatch = match.dispatch;
+    const observed = new Map();
+    match.dispatch = function (ps, hook, ctx) {
+      if (hook === 'onBattleResult' || hook === 'onPrepStart') observed.set(hook, ps.tempLayers?.ursusShip);
+      return dispatch.call(this, ps, hook, ctx);
+    };
+    player.lp = 10;
+    match.lastResults.set('p1', { ...report({ ursusShip: 20000 }, { ursusShip: 20001 }).perPlayer.p1, leaked: [], coins: 0 });
+    match.settle(null, null);
+    assert.equal(player.layers.ursusShip, 20000);
+    assert.equal(observed.get('onBattleResult'), 20001);
+    assert.equal(player.tempLayers.ursusShip, 20001);
+    match.enterPrep();
+    assert.equal(observed.get('onPrepStart'), 20001);
+    assert.equal(player.tempLayers, undefined);
+  } finally {
+    match.dispose();
+  }
 });

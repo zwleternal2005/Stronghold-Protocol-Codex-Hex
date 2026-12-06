@@ -34,7 +34,7 @@ const DATA_CACHE = new WeakMap();
 
 // Both lists are public match information. Random disabled bonds are separate
 // from static mode exclusions, and from chess bans derived for the shared pool.
-const inactive = (m, gd, id) => gd.modeInactiveBonds.has(id)
+const inactive = (m, gd, id) => (m.inactiveBonds ?? gd.modeInactiveBonds).has(id)
   || (m.disabledBonds instanceof Set ? m.disabledBonds.has(id) : (m.disabledBonds || []).includes(id));
 
 /** Public disabled-bond union, also used by guarded generic bot scoring. */

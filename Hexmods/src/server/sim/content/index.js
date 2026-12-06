@@ -133,10 +133,12 @@ export function officialKitKey(def, data, { kits = KITS, kitCharIds = KIT_CHAR_I
  * the suffix-less id of DESIGN §5.6's example. The official registry (KITS) goes through officialKitKey, which also
  * checks the operator; EXTENSIONS and injected Battle opts.kits keep the plain lookup.
  */
-function registeredKit(def, reg) {
+function registeredKit(def, reg, data = undefined) {
   if (!def || !reg) return undefined;
   if (reg === KITS) {
-    const key = officialKitKey(def);
+    // `data`: 这一场战斗的数据视图（版本数据时 officialKitKey 会核对 KIT_CHAR_IDS，把被版本换过干员的
+    // chess id 交给 charId 的 kit；缺省时沿用默认数据的按 id 查找）。
+    const key = officialKitKey(def, data);
     return key == null ? undefined : KITS[key];
   }
   if (isOtherBody(def)) return Object.prototype.hasOwnProperty.call(reg, def.charId) ? reg[def.charId] : undefined;
@@ -170,10 +172,10 @@ function bindDefaultSkill(k, chess, d) {
 }
 
 /** C2 order: extension → DSL → JSON SkillSpec → kitRef → official → generic. */
-export function kitOf(def, reg = KITS) {
+export function kitOf(def, reg = KITS, data = undefined) {
   if (!def) return undefined;
   // Explicit Battle opts.kits retain their existing precedence and lookup-only semantics.
-  if (reg !== KITS) return registeredKit(def, reg);
+  if (reg !== KITS) return registeredKit(def, reg, data);
   const ext = registeredKit(def, EXTENSIONS) ?? (def.charId?.startsWith('char_x_') ? EXTENSIONS[def.charId] : undefined);
   if (ext) return ext;
   const raw = def.raw || {};
@@ -194,7 +196,7 @@ export function kitOf(def, reg = KITS) {
       return bindDefaultSkill(f(bb, chess, d), chess, d);
     };
   }
-  return registeredKit(def, KITS);
+  return registeredKit(def, KITS, data);
 }
 
 /** The generic kit of an operator def; a stand-in's / 自选 piece's also carries the talents generic.js can apply exactly. */
@@ -221,8 +223,11 @@ export function setupUnitKit(battle, unit, mode = 'full') {
   }
   if (unit.kind !== 'op') return {};
   const injected = battle.opts && battle.opts.kits;
+  // 版本数据视图：DataSource 的 raw 带 config.version，交给 officialKitKey 判断「这个 chess id 是否已经换人」。
+  const view = battle.data && typeof battle.data === 'object' && battle.data.raw && typeof battle.data.raw === 'object'
+    ? battle.data.raw : battle.data;
   if (mode === 'full' || injected) {
-    const f = kitOf(def, injected) ?? (mode === 'full' ? kitOf(def, KITS) : undefined);
+    const f = kitOf(def, injected, view) ?? (mode === 'full' ? kitOf(def, KITS, view) : undefined);
     if (typeof f === 'function') {
       try {
         const k = f(bb, raw, def);

@@ -82,16 +82,36 @@ test('四项均可通过真实自选窗口获得', () => {
   }
 });
 
-test('禁用优先且不伪造盟约激活', () => {
+test('抽签禁用的盟约也会被盟约卡点亮（0.1.7）', () => {
   for (const [name, id] of [['奇迹！', 'miraShip'], ['真正的奇迹！', 'miraShip'], ['华尔街之狼', 'investShip']]) {
     const { m, ps } = fixture();
     m.disabledBonds = [id];
     select(m, ps, name, true);
     ps.recompute();
-    assert.notEqual(ps.bonds[id]?.active, true);
-    m.dispatch(ps, 'onPrepStart', { round: 1 });
-    assert.equal(ps.layers[id] || 0, 0);
+    // 0.1.7：禁用只限制干员供给，盟约卡照常生效并让盟约正常激活。
+    assert.equal(ps.bonds[id]?.active, true);
+    assert.equal(ps.bonds[id].tier >= 1, true);
+    if (id === 'miraShip') {
+      m.dispatch(ps, 'onPrepStart', { round: 1 });
+      assert.equal(ps.layers[id] || 0, 5);
+    }
     m.dispose();
+  }
+});
+
+test('模式静态禁用的盟约同样被盟约卡点亮（0.1.7）', () => {
+  for (const [name, id] of [['奇迹！', 'miraShip'], ['真正的奇迹！', 'miraShip'], ['华尔街之狼', 'investShip']]) {
+    const { m, ps } = fixture();
+    m.staticInactiveBonds = [id];
+    m.gd.modeInactiveBonds.add(id);
+    try {
+      select(m, ps, name, true);
+      ps.recompute();
+      assert.equal(ps.bonds[id]?.active, true);
+    } finally {
+      m.gd.modeInactiveBonds.delete(id);
+      m.dispose();
+    }
   }
 });
 
@@ -101,14 +121,15 @@ test('华尔街当回合和后续回合各扣一次，资金不为负，投资�
   select(m, ps, '华尔街之狼');
   assert.equal(ps.funds, 0);
   assert.equal(ps.bonds.investShip.active, true);
-  assert.equal(m.dispatcher.investRepeat(ps), 2);
+  // 2026-11-25：华尔街之狼 直接给投资人的二阶段（100 层效果）
+  assert.equal(m.dispatcher.investRepeat(ps), 3);
   ps.addLayers('investShip', 100);
   assert.equal(m.dispatcher.investRepeat(ps), 3);
   assert.deepEqual(advanceHexEffects(m, ps, 'roundStart'), []);
   m.round = 2;
   ps.funds = 10;
   const out = advanceHexEffects(m, ps, 'roundStart');
-  assert.ok(out[0].deducted >= 1 && out[0].deducted <= 3);
+  assert.equal(out[0].deducted, 2);
   assert.equal(ps.funds, 10 - out[0].deducted);
   assert.deepEqual(advanceHexEffects(m, ps, 'roundStart'), []);
   m.dispose();
@@ -410,8 +431,10 @@ test('深海遵守动态禁用和库存，缺货不透支且重复prep不增加�
   select(m, ps, '深海倾灭');
   m.disabledBonds = ['egirShip'];
   m.round = 2;
-  assert.equal(advanceHexEffects(m, ps, 'prepStart')[0].status, 'partial');
-  assert.equal(ps.round.gainedChess, 0);
+  // 0.1.7：禁用不再拦住海克斯，改为直接赠与（不进池、不吃库存）
+  assert.equal(advanceHexEffects(m, ps, 'prepStart')[0].status, 'applied');
+  assert.equal(ps.round.gainedChess, 1);
+  ps.round.gainedChess = 0;
   m.disabledBonds = [];
   for (const entry of m.pool.entries.values()) entry.left = 0;
   m.round = 3;

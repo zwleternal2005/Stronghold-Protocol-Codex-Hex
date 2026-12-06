@@ -8,12 +8,14 @@ import { deriveSeed } from '../../sim/rng.js';
 import { withBounties } from '../waves.js';
 import { planUnite } from '../unite.js';
 import { FieldRunner, DeadBattle } from '../fields.js';
-import { DELAYS } from './common.js';
+import { DELAYS, applyTempLayers } from './common.js';
 import { previewPlayer } from '../preview.js';
 import { morphBattleOpt } from '../../../shared/plugins/rules.js';
 import { applyGlobalBattleScales } from '../../../shared/globalSettings.js';
 import { reconcileCommandChests } from '../bandCommands.js';
-import { addHexDeepSea } from '../hexEffects.js';
+import { addHexDeepSea, settleHexNightingale } from '../hexEffects.js';
+import { endlessKindAt, endlessDamageTaken } from '../endless.js';
+import { battleProgress } from '../../sim/spec.js';
 
 export class MatchCombat {
   /** Construct a battle; a constructor failure yields a finished stand-in (clean result) and is logged. */
@@ -73,7 +75,7 @@ export class MatchCombat {
       spawns: this._sanitizeSpawns(Array.isArray(ev.spawns) ? ev.spawns : spawns, ps.playerId),
       routes: wave.routes,
       sharedBoss: null,
-      flags: { layerGainsEnabled: true, ...this.gd.dp, enemyScale: this.gd.enemyScale(this.round), bondLayerUncap: this.globalSettings.bondLayerUncap === true, operatorLayerCapScale: this.globalSettings.operatorLayerCapScale },
+      flags: { layerGainsEnabled: true, ...this.gd.dp, enemyScale: wave.scale || this.gd.enemyScale(this.round), bondLayerUncap: this.globalSettings.bondLayerUncap === true, dpInfinite: this.globalSettings.infiniteCost === true, operatorLayerCapScale: this.globalSettings.operatorLayerCapScale, ...(this.endless && endlessKindAt(this.endless, this.round) ? { enemyDmgTakenMul: endlessDamageTaken(this.endless) } : {}) },
 
       fieldId: `n:${ps.playerId}`,
       enemyOverrides: wave.overrides,
@@ -91,7 +93,23 @@ export class MatchCombat {
     this.deadline = this.sched.instant ? 0 : this.sched.now() + Math.round((limit / this.gameSpeed) * 1000);
     this._defaultWatch();
     this.markPublic();
-    this.runner = new FieldRunner(this, this.fields, { onDone: (runner) => this.combatDone(runner) });
+    // Live pending LP is min(cap, counted leaks), the same number _pendingLpView publishes. A client-combat
+    // field (f.cc) has no server battle to read; the client's b.progress is the authority there.
+    const pending = new Map();
+    this.runner = new FieldRunner(this, this.fields, {
+      onTick: (runner) => {
+        let changed = false;
+        for (const f of runner.fields) {
+          if (!f.live || f.cc) continue;
+          const loss = Math.min(this.gd.lpCapPerRound, battleProgress(f.battle).leaks);
+          if (loss === (pending.get(f.fieldId) ?? 0)) continue;
+          pending.set(f.fieldId, loss);
+          changed = true;
+        }
+        if (changed) this.markPublic();
+      },
+      onDone: (runner) => this.combatDone(runner),
+    });
     this.runner.start();
   }
 
@@ -166,20 +184,39 @@ export class MatchCombat {
     }
   }
 
-  /** Every normal field has its result: record them, then 联防 or SETTLE. */
-  _finishCombat(resultOf) {
+  /**
+   * 夜莺（v0.2.1）：战斗结束时，每有一个存活的友方单位，层数最多与最少的已激活盟约各 +2 层。
+   * 与 _settleHexDeepSea 同一批守卫：只认服务端跑出来的正常战斗结果，且每场只结算一次。
+   */
+  _settleHexNightingale(f, res) {
+    if (f.kind !== 'normal' || f._hexNightingaleSettled || res?.synthetic
+      || (f.cc && f.resultSource !== 'server') || !f.battle || f.battle.result() !== res) return;
+    f._hexNightingaleSettled = true;
+    for (const pid of f.players) {
+      const ps = this.players.get(pid);
+      if (!ps) continue;
+      settleHexNightingale(ps, res.perPlayer?.[pid]);
+    }
+  }
+
+  /** Every normal field has its result: record them, then 联防 or SETTLE. */  _finishCombat(resultOf) {
     if (this.phase !== PHASE.COMBAT) return;
     this._stopClientCombat();
     for (const f of this.fields) {
       const res = resultOf(f);
       this._settleHexDeepSea(f, res);
+      this._settleHexNightingale(f, res);
       this._collectSimErrors(f, res);
       for (const pid of f.players) {
         const pp = res.perPlayer && res.perPlayer[pid];
         this.lastResults.set(pid, pp || { killed: 0, total: 0, leaked: [], perfect: true, layerGains: {}, coins: 0, damageDealt: 0, unitsEnd: [], unitStats: [] });
         // the views show the layers the battle reached until settle() makes them persistent (DESIGN §20.15)
         const ps = this.players.get(pid);
-        if (ps) reconcileCommandChests(ps, pp);
+        if (ps) {
+          reconcileCommandChests(ps, pp);
+          applyTempLayers(this.gd, ps, pp);
+          ps.dirty();
+        }
         const gains = pp && pp.layerGains && typeof pp.layerGains === 'object' ? pp.layerGains : null;
         if (ps && gains && Object.keys(gains).length) { ps.pendingLayerGains = { ...gains }; ps.dirty(); }
       }

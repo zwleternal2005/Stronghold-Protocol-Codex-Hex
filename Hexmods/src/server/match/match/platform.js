@@ -130,6 +130,12 @@ export class MatchPlatform {
       res = fail(ERR.INTERNAL);
     }
     try { this.flush(); } catch (e) { this.reportError('flush', e); }
+    // 老实赚钱很枯燥吧：资金透支扣血后可能把目标生命打到 0，指令结束后立即结算淘汰
+    if (!this.ended && this.phase === PHASE.PREP && this.alivePlayers().some((p) => p._debtDeath)) {
+      for (const p of this.players.values()) delete p._debtDeath;
+      try { this.eliminateBroken(); } catch (e) { this.reportError('eliminateBroken', e); }
+      if (!this.ended && !this.alivePlayers().length) { try { this.finish({ victory: false, reason: 'eliminated' }); } catch (e) { this.reportError('finish', e); } }
+    }
     if (res && typeof res === 'object' && res.error) return res;
     return OK;
   }
@@ -207,6 +213,8 @@ export class MatchPlatform {
       if (this.clientCombat) this._authorityLost(ps, 'disconnect');
       // a rehearsal this host was running falls back to the server (DESIGN §14; a no-op without tasks)
       this._rehearsalHostChanged();
+      // 速查订阅不跨连接存活（重连后由 g.peek 重新打开）
+      this._peekForget(playerId);
       this.markPublic();
     });
   }
@@ -258,6 +266,7 @@ export class MatchPlatform {
       ps.connected = false;
       ps.autoplay = false;
       this.watchers.delete(playerId);
+      this._peekForget(playerId);
       if (this.ended) return;
       this._resume();
       if (this.clientCombat) this._authorityLost(ps, 'left');

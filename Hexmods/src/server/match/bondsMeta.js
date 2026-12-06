@@ -16,12 +16,16 @@
 //   助力 (deputShip): tier 1 needs `thresholds[0]` distinct operators; the upper tiers count operators that differ
 //                    in name OR elite state (PRTS 修正).
 //   独行 (soloShip, count_threshold_downward): active iff 1 ≤ count ≤ maxCount (distinct 独行 operators).
-//   Bonds in the mode's static inactive list (FUNNY) never activate and are omitted from computeBonds (the battle
-//                    input never sees them); the views list the ones the player has members of as `off: true`
-//                    (offBondCounts → bondList: count only, never active, after the others) so the strip can say
-//                    本局禁用 (community reports 「投资人…不生效」 / 「…不会触发斯卡蒂与异德的突袭」, 0.1.3).
+//   v0.1.7: the static list no longer wins over a hex that lights the bond (hexLitBonds) — 愈合 / 奇迹！/ 真正的奇迹！/
+//                    华尔街之狼 force a tier, 不再孤独 / 屠宰与手术 / 深海倾灭 unlock the count-based activation of the
+//                    operators they bring.
+//   v0.1.8 (owner's call): no ban disables a bond any more. The per-match drawn bans (规程: m.disabledBonds) and the
+//                    mode's static inactive list (m.staticInactiveBonds / modeInactiveBonds) only thin the operator
+//                    pool (pool.bannedChessForBonds); every bond is computed and stacks normally once its members /
+//                    items are there. The views no longer send an `off` list and the strip has no 本局禁用 disc.
 // `tier` = number of thresholds reached (downward: 1 when active); `active = tier ≥ 1`.
-// Layers (`ps.layers[bondId]`) persist the whole match; they are reported for every bond but only matter while active.
+// Layers (`ps.layers[bondId]`) persist between rounds. Effects require activation.
+// 规程 excludes noStack layer balances; covenant retains hidden counts (research 02 §2.2).
 
 import { layerGainRoom } from '../../shared/constants.js';
 import { HEX_CATALOG } from '../../shared/hexCatalog.js';
@@ -29,6 +33,39 @@ import { grantedBondsByMorph, ruleOption } from '../../shared/plugins/rules.js';
 
 export const HARMONY_BOND = 'maniShip';
 export const DEPUTY_BOND = 'deputShip';
+/** 聚合（模组追加的盟约，数据层内部键）；愈合于铿锵战火 让它始终按 1 档激活。 */
+export const DOC_BOND = 'docShip';
+
+// v0.2.1 装备 万象 / 无我 改写盟约归属（用户口径，与 server/sim/content/support/index.js 的 unitBonds 同源）：
+//   万象 (chess_item_6_13_e_a) → 视为拥有全部副盟约（`isCore !== true`，排除调和，含本局被禁用的盟约）；
+//   无我 (chess_item_6_14_e_a) → 不再视为拥有任何盟约（连自己原本的也没有）；
+//   两件同时携带 → 万象优先，不做成空集。
+export const WUXIANG_ITEM_KEY = 'chess_item_6_13_e';
+export const WUWO_ITEM_KEY = 'chess_item_6_14_e';
+/** 万象唯一排除的副盟约：调和本身「视为拥有所有主盟约」，给了会一张彩卡点亮全部主盟约。 */
+export const WUXIANG_EXCLUDED_BOND = HARMONY_BOND;
+
+/** Registry key of an item (`_a` / `_b` 后缀去掉；与 server/sim/content/support 的 itemKeyOf 同规则)。 */
+function itemKeyOf(gd, it) {
+  const id = typeof it === 'string' ? it : it && it.id;
+  const rec = id != null && gd && typeof gd.item === 'function' ? gd.item(id) : null;
+  return String(rec && rec.effectRef != null ? rec.effectRef : (id ?? '')).replace(/_[ab]$/, '');
+}
+
+const SUB_BONDS = new WeakMap();
+/** 全部副盟约 id（排除调和）。operatorTraits 传的伪 gd 没有 bondIds / raw 时退化为空表。 */
+export function subBondIdsOf(gd) {
+  const cacheable = gd && typeof gd === 'object';
+  if (cacheable) {
+    const hit = SUB_BONDS.get(gd);
+    if (hit) return hit;
+  }
+  const all = Array.isArray(gd && gd.bondIds) ? gd.bondIds
+    : gd && gd.raw && typeof gd.raw.bonds === 'object' ? Object.keys(gd.raw.bonds) : [];
+  const ids = all.filter((id) => id !== WUXIANG_EXCLUDED_BOND && gd && typeof gd.bond === 'function' && !!gd.bond(id) && gd.bond(id).isCore !== true);
+  if (cacheable) SUB_BONDS.set(gd, ids);
+  return ids;
+}
 
 /**
  * Bonds of a chess piece: own bonds ∪ bonds granted by 变形同构体 pairings.
@@ -42,16 +79,36 @@ export function pieceBonds(gd, piece, rules = null, { hexDeepSeaEnabled = true }
   const c = gd.chess(piece.id);
   const out = c && Array.isArray(c.bonds) ? c.bonds.slice() : [];
   const items = Array.isArray(piece.items) ? piece.items : [];
+  // 万象 / 无我（v0.2.1）：不依赖 gd.raw / gd.bondIds（operatorTraits 的伪 gd 两者都没有）。
+  const keys = items.map((it) => itemKeyOf(gd, it));
+  if (!keys.includes(WUXIANG_ITEM_KEY) && keys.includes(WUWO_ITEM_KEY)) return [];
   const mode = ruleOption(rules, 'morphPairing');
   for (const b of grantedBondsByMorph(items, (id) => gd.item(id), { mode, bondOk: (id) => !!gd.bond(id) })) {
     if (!out.includes(b)) out.push(b);
   }
   const deepSea = Object.hasOwn(piece.meta || {}, 'hexDeepSea') ? piece.meta.hexDeepSea : piece.hexDeepSea;
   if (hexDeepSeaEnabled && deepSea?.egir === true && !out.includes('egirShip')) out.push('egirShip');
+  if (keys.includes(WUXIANG_ITEM_KEY)) for (const id of subBondIdsOf(gd)) if (!out.includes(id)) out.push(id);
   return out;
 }
 
 const mergeThresholds = (...lists) => [...new Set(lists.flat().filter(Number.isFinite))].sort((a, b) => a - b);
+
+/**
+ * 0.1.7 海克斯点亮的盟约（用户口径：被禁用盟约应当能被海克斯正常激活）。
+ * `forced` — 至少按 1 档激活：奇迹！/ 真正的奇迹！/ 华尔街之狼（hexEffectState.forcedBonds）与 愈合于铿锵战火（聚合）。
+ * `unlocked` — 按实际人数正常计数激活：不再孤独 / 屠宰与手术 / 深海倾灭 带来的干员（hexEffectState.unlockedBonds）。
+ * @param {{ hexPicks?: Array<any>, hexEffectState?: any }} ps
+ * @returns {{ forced: Set<string>, unlocked: Set<string>, all: Set<string> }}
+ */
+export function hexLitBonds(ps) {
+  const s = ps?.hexEffectState || {};
+  const forced = new Set(Object.keys(s.forcedBonds || {}).filter(id => s.forcedBonds[id]));
+  const picks = ps?.hexPicks || [];
+  if (picks.some(p => (typeof p === 'string' ? p : p.name) === '愈合于铿锵战火')) forced.add(DOC_BOND);
+  const unlocked = new Set(Object.keys(s.unlockedBonds || {}).filter(id => s.unlockedBonds[id]));
+  return { forced, unlocked, all: new Set([...forced, ...unlocked]) };
+}
 
 /** 按持有卡的声明聚合，未声明 bondChanges 的既有盟约效果沿用目录原文。 */
 function hexBondChanges(gd, ps, hexDeepSeaEnabled) {
@@ -60,7 +117,8 @@ function hexBondChanges(gd, ps, hexDeepSeaEnabled) {
   for (const card of HEX_CATALOG) {
     if (!names.has(card.name) || (!hexDeepSeaEnabled && card.name === '深海倾灭')) continue;
     const change = card.bondChanges;
-    const bondId = change?.bondId || (!card.operators && gd.bondIds.find(id => gd.bond(id)?.name === card.bond));
+    // 0.2.0：小队增援从 card.operators 改成 card.squad，同样不参与「盟约效果」的注入。
+    const bondId = change?.bondId || (!card.operators && !card.squad && gd.bondIds.find(id => gd.bond(id)?.name === card.bond));
     if (!bondId) continue;
     const entry = changes[bondId] ||= { thresholds: [], hexEffects: [] };
     entry.thresholds = mergeThresholds(entry.thresholds, change?.thresholds || []);
@@ -70,6 +128,30 @@ function hexBondChanges(gd, ps, hexDeepSeaEnabled) {
     }
   }
   return changes;
+}
+
+/**
+ * perf: base id / golden flag / bonds of a piece. A piece without items has no morph-granted bonds, so all three depend on its chess
+ * record alone (static data): cached per GameData object, a DIY view included (diyGameData returns `Object.create(gd)`, so each view is
+ * its own WeakMap key with its own entries). The record check is a second guard: an entry is recomputed when the id resolves to another
+ * record than the one it was built from. The cached bond list is frozen (callers only read it); a piece with items is computed afresh
+ * as before.
+ */
+const PIECE_INFO = new WeakMap();
+function pieceInfo(gd, p, rules, opts = {}) {
+  const deepSea = Object.hasOwn(p.meta || {}, 'hexDeepSea') ? p.meta.hexDeepSea : p.hexDeepSea;
+  const cacheable = !(Array.isArray(p.items) && p.items.length) && !deepSea;
+  if (cacheable) {
+    const rec = gd.chess(p.id);
+    if (rec) { // the second guard (see above): an entry is valid while the id resolves to the record it was built from
+      let m = PIECE_INFO.get(gd);
+      if (!m) PIECE_INFO.set(gd, (m = new Map()));
+      let r = m.get(p.id);
+      if (!r || r.rec !== rec) m.set(p.id, (r = { rec, base: gd.baseIdOf(p.id), golden: gd.isGolden(p.id), bonds: Object.freeze(pieceBonds(gd, p, rules, opts)) }));
+      return r;
+    }
+  }
+  return { base: gd.baseIdOf(p.id), golden: gd.isGolden(p.id), bonds: pieceBonds(gd, p, rules, opts) };
 }
 
 /**
@@ -84,16 +166,17 @@ function membership(gd, ps, opts = {}) {
   const onBoardVariant = new Map();
   const inHand = new Map();
   const add = (m, bond, key) => { let s = m.get(bond); if (!s) m.set(bond, (s = new Set())); s.add(key); };
+  let goldenOnBoard = 0;
   for (const p of boardChess) {
-    const base = gd.baseIdOf(p.id);
-    const golden = gd.isGolden(p.id);
-    for (const b of pieceBonds(gd, p, ps.m?.rules, opts)) { add(onBoard, b, base); add(onBoardVariant, b, `${base}|${golden ? 1 : 0}`); }
+    const { base, golden, bonds } = pieceInfo(gd, p, ps.m?.rules, opts);
+    if (golden) goldenOnBoard++;
+    for (const b of bonds) { add(onBoard, b, base); add(onBoardVariant, b, `${base}|${golden ? 1 : 0}`); }
   }
   for (const p of handChess) {
-    const base = gd.baseIdOf(p.id);
-    for (const b of pieceBonds(gd, p, ps.m?.rules, opts)) add(inHand, b, base);
+    const { base, bonds } = pieceInfo(gd, p, ps.m?.rules, opts);
+    for (const b of bonds) add(inHand, b, base);
   }
-  return { onBoard, onBoardVariant, inHand, goldenOnBoard: boardChess.filter((p) => gd.isGolden(p.id)).length };
+  return { onBoard, onBoardVariant, inHand, goldenOnBoard };
 }
 
 /** A bond's member count by its counting mode (before 调和's +1), with the effects' per-bond count bonus. */
@@ -112,7 +195,8 @@ function rawCount(gd, id, mem, ps) {
   return Math.max(0, count + (Number.isInteger(bonus[id]) ? bonus[id] : 0));
 }
 
-const layersIn = (ps, id) => {
+const layersIn = (ps, id, gd) => {
+  if (gd.regulationLayers && gd.bond(id)?.noStack) return 0;
   const v = ps.layers && ps.layers[id];
   return Number.isFinite(v) && v > 0 ? v : 0;
 };
@@ -127,8 +211,9 @@ const layersIn = (ps, id) => {
 export function computeBonds(gd, ps, { hexDeepSeaEnabled = ps.hexDeepSeaEnabled !== false } = {}) {
   const mem = membership(gd, ps, { hexDeepSeaEnabled });
   const changes = hexBondChanges(gd, ps, hexDeepSeaEnabled);
-  const disabled = new Set([...(ps.m?.disabledBonds || []), ...(ps.m?.staticInactiveBonds || [])]);
-  const isDisabled = (id) => disabled.has(id) || disabled.has(gd.bond(id)?.name);
+  // v0.1.8（用户口径）：任何禁用都只影响干员供给，盟约本身一律可叠层——抽签禁用（m.disabledBonds）与模式静态列表
+  // （m.staticInactiveBonds / modeInactiveBonds）都不再清零档位，也不再从计算里剔除；能凑到人或装备就正常激活。
+  const lit = hexLitBonds(ps);
   const effectiveBond = (id) => {
     const bond = gd.bond(id);
     return { ...bond, thresholds: mergeThresholds(thresholdsOf(bond), changes[id]?.thresholds || []) };
@@ -137,28 +222,23 @@ export function computeBonds(gd, ps, { hexDeepSeaEnabled = ps.hexDeepSeaEnabled 
 
   /** @type {Record<string, { count: number, active: boolean, tier: number, layers: number, harmony?: number }>} */
   const out = {};
-  const layersOf = (id) => layersIn(ps, id);
+  const layersOf = (id) => layersIn(ps, id, gd);
   const bonus = ps.bondCountBonus || {};
   const bonusOf = (id) => (Number.isInteger(bonus[id]) ? bonus[id] : 0);
 
   // first pass: raw counts
   const raw = {};
-  for (const id of gd.bondIds) {
-    if (gd.modeInactiveBonds.has(id)) continue;
-    raw[id] = rawCount(gd, id, mem, ps);
-  }
+  for (const id of gd.bondIds) raw[id] = rawCount(gd, id, mem, ps);
   // 调和: +1 to core bonds with ≥ 1 real board member while it is active
   const harmony = gd.bond(HARMONY_BOND) && effectiveBond(HARMONY_BOND);
-  const harmonyActive = harmony && !isDisabled(HARMONY_BOND) && raw[HARMONY_BOND] != null && tierFor(harmony, raw[HARMONY_BOND]) >= 1;
+  const harmonyActive = harmony && raw[HARMONY_BOND] != null && tierFor(harmony, raw[HARMONY_BOND]) >= 1;
   for (const id of Object.keys(raw)) {
     const bond = effectiveBond(id);
     const harmonyBonus = harmonyActive && bond.isCore && (onBoard.get(id)?.size ?? 0) >= 1 ? 1 : 0;
     const count = raw[id] + harmonyBonus;
     let tier = tierFor(bond, count);
-    const forced = ps.hexEffectState?.forcedBonds?.[id]
-      || (id === 'docShip' && ps.hexPicks?.some(p => (typeof p === 'string' ? p : p.name) === '愈合于铿锵战火'));
-    if (isDisabled(id)) tier = 0;
-    else if (forced) tier = Math.max(1, tier);
+    // 被海克斯强制激活（奇迹 / 华尔街 / 愈合的聚合）的盟约至少 1 档；其余一律按实际人数计档。
+    if (lit.forced.has(id)) tier = Math.max(1, tier);
     if (id === DEPUTY_BOND && tier >= 1) {
       // upper tiers: operators differing in name OR elite state
       const variants = (onBoardVariant.get(id)?.size ?? 0) + bonusOf(id);
@@ -183,27 +263,29 @@ export function computeBonds(gd, ps, { hexDeepSeaEnabled = ps.hexDeepSeaEnabled 
  * @param {{ board: Map<string, any>, hand: Array<any>, layers: Record<string, number>, bondCountBonus?: Record<string, number> }} ps
  * @returns {Record<string, { count: number, layers: number }>|null}
  */
-export function offBondCounts(gd, ps, { hexDeepSeaEnabled = ps.hexDeepSeaEnabled !== false } = {}) {
-  if (!gd.modeInactiveBonds || !gd.modeInactiveBonds.size) return null;
-  const mem = membership(gd, ps, { hexDeepSeaEnabled });
-  const changes = hexBondChanges(gd, ps, hexDeepSeaEnabled);
-  let out = null;
-  for (const id of gd.bondIds) {
-    if (!gd.modeInactiveBonds.has(id)) continue;
-    const count = rawCount(gd, id, mem, ps);
-    if (!(count > 0)) continue;
-    (out ??= {})[id] = { count, layers: layersIn(ps, id),
-      thresholds: mergeThresholds(thresholdsOf(gd.bond(id)), changes[id]?.thresholds || []),
-      ...(changes[id]?.hexEffects.length ? { hexEffects: changes[id].hexEffects } : {}) };
-  }
-  return out;
+/**
+ * v0.1.8：盟约不再有「本局禁用」。这个函数保留给视图的调用点（bondList `off`），恒返回 null——静态列表与抽签禁用
+ * 现在只把干员移出牌库，拥有成员的盟约照常按人数激活，条带不再出现灰色禁用盘。
+ * @returns {null}
+ */
+export function offBondCounts() {
+  return null;
 }
 
-/** Ascending member-count thresholds of a bond (fallback: activeCount). */
+/**
+ * Ascending member-count thresholds of a bond (fallback: activeCount). perf: one list per bond record (static data), shared by every
+ * caller and every match in the process (bondList puts it on the m.private views), so it is frozen: an in-place edit throws instead of
+ * changing the bond's tiers for every later match. A caller that needs its own list copies it.
+ */
+const THRESHOLDS_CACHE = new WeakMap();
 export function thresholdsOf(bond) {
-  if (Array.isArray(bond.thresholds) && bond.thresholds.length) return bond.thresholds.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
-  if (Number.isFinite(bond.activeCount)) return [bond.activeCount];
-  return [2];
+  let r = THRESHOLDS_CACHE.get(bond);
+  if (r !== undefined) return r;
+  if (Array.isArray(bond.thresholds) && bond.thresholds.length) r = bond.thresholds.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  else if (Number.isFinite(bond.activeCount)) r = [bond.activeCount];
+  else r = [2];
+  THRESHOLDS_CACHE.set(bond, Object.freeze(r));
+  return r;
 }
 
 /** Tier for a member count (downward bonds: 1 while 1 ≤ count ≤ maxCount). */
@@ -236,9 +318,9 @@ export function activatedLayers(bonds) {
  * (it stays the grey 本局禁用 disc). With an empty map the list is unchanged, including on seasons without commands.
  * @param {import('./gamedata.js').GameData} gd
  * @param {ReturnType<typeof computeBonds>} bonds
- * @param {{ full?: boolean, off?: ReturnType<typeof offBondCounts>, effectOverrides?: Record<string, string> }} [opts] 公私均含有效 thresholds/hexEffects，full 另含 countsHand
+ * @param {{ full?: boolean, off?: ReturnType<typeof offBondCounts>, tempLayers?: Record<string, number>, effectOverrides?: Record<string, string> }} [opts] 公私均含有效 thresholds/hexEffects，full 另含 countsHand
  */
-export function bondList(gd, bonds, { full = false, off = null, effectOverrides = null } = {}) {
+export function bondList(gd, bonds, { full = false, off = null, tempLayers = {}, effectOverrides = null } = {}) {
   const overrides = effectOverrides && typeof effectOverrides === 'object' ? effectOverrides : {};
   const order = new Map(gd.bondIds.map((id, i) => [id, i]));
   const list = [];
@@ -252,6 +334,7 @@ export function bondList(gd, bonds, { full = false, off = null, effectOverrides 
     const native = bond ? thresholdsOf(bond) : [];
     e.thresholds = [...(state?.thresholds || native)];
     if (state?.hexEffects?.length) e.hexEffects = state.hexEffects.map(effect => ({ ...effect }));
+    if (!(gd.regulationLayers && bond?.noStack) && tempLayers[e.bondId] > 0) e.tempLayers = tempLayers[e.bondId];
     if (!e.off) {
       const target = mappedTarget(e.bondId);
       if (target) {
@@ -267,8 +350,10 @@ export function bondList(gd, bonds, { full = false, off = null, effectOverrides 
     return e;
   };
   for (const [bondId, b] of Object.entries(bonds || {})) {
-    if (!(b.count > 0 || b.layers > 0 || b.active || b.hexEffects?.length)) continue;
-    const e = { bondId, count: b.count, active: b.active, tier: b.tier, layers: b.layers };
+    const noStack = gd.regulationLayers && gd.bond(bondId)?.noStack;
+    const layers = noStack ? 0 : b.layers;
+    if (!(b.count > 0 || b.active || b.hexEffects?.length || (!noStack && (layers > 0 || tempLayers[bondId] > 0)))) continue;
+    const e = { bondId, count: b.count, active: b.active, tier: b.tier, layers };
     if (b.harmony > 0) e.harmony = b.harmony;
     list.push(extras(e));
     listed.add(bondId);
@@ -299,13 +384,14 @@ export function bondList(gd, bonds, { full = false, off = null, effectOverrides 
  * makes them persistent. `bonds` itself when there is nothing to add; the persistent state is never touched.
  * @param {ReturnType<typeof computeBonds>} bonds
  * @param {Record<string, number>|null|undefined} gains
+ * @param {import('./gamedata.js').GameData|null} [gd]
  */
-export function bondsWithGains(bonds, gains, { uncap = false } = {}) {
+export function bondsWithGains(bonds, gains, { gd = null, uncap = false } = {}) {
   if (!gains || typeof gains !== 'object') return bonds;
   let out = null;
   for (const [id, n] of Object.entries(gains)) {
     const b = bonds && bonds[id];
-    if (!b) continue;
+    if (!b || (gd?.regulationLayers && gd.bond(id)?.noStack)) continue;
     const add = layerGainRoom(b.layers, Math.floor(Number(n) || 0), { uncap });
     if (!(add > 0)) continue;
     if (!out) out = { ...bonds };

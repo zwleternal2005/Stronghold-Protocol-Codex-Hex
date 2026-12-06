@@ -9,6 +9,15 @@ import { fin } from './util.js';
 
 export class BattleDeploy {
   /**
+   * A living 卡尔顿 yields its tile when its owner has 美梦无尽时 selected (`skchr_morphs_3`, active or not).
+   * Any other occupant does not. The deployer is an operator; tokens do not knock 卡尔顿 out.
+   */
+  yieldsDeployTile(occ) {
+    return !!(occ && occ.alive && occ.deployed && occ.defId === 'token_10073_morphs_ghost'
+      && occ.ownerUnit && occ.ownerUnit.alive && occ.ownerUnit.skill && occ.ownerUnit.skill.id === 'skchr_morphs_3');
+  }
+
+  /**
    * Deploy `u` on its home tile, or on `tile` ([r, c]: a one-off landing tile — the home stays the board tile; an
    * operator that left the field comes back on its body tile, restTile). `keepSp` = { sp, charges }
    * restored right after the skill reset, before the `deploy` hook fires.
@@ -28,7 +37,19 @@ export class BattleDeploy {
     }
     const k = R0 * COLS + C0;
     const occ = this._occ[k];
-    if (!mobile && occ && occ !== u && occ.alive && occ.deployed) { this.log(`tile ${R0},${C0} occupied; ${u} not deployed`); return false; }
+    if (!mobile && occ && occ !== u && occ.alive && occ.deployed) {
+      // 莫菲丝 S3 「干员部署在卡尔顿所在位置时会将其击倒」. Rebirth is queued, so the tile stays empty for this deploy.
+      if (!(u.kind === 'op' && this.yieldsDeployTile(occ))) {
+        this.log(`tile ${R0},${C0} occupied; ${u} not deployed`);
+        return false;
+      }
+      this.kill(occ, u);
+      const again = this._occ[k];
+      if (again && again !== u && again.alive) {
+        this.log(`tile ${R0},${C0} occupied; ${u} not deployed`);
+        return false;
+      }
+    }
     // "倒地干员所在地块视为可部署，但所有我方单位在此处的部署行为将被阻止" (PRTS 卫戍协议/帮助 §作战阶段 单位部署)
     if (!mobile && this.downOn(R0, C0, u)) { this.log(`a knocked-out operator lies on ${R0},${C0}; ${u} not deployed`); return false; }
     const first = u.deploySeq === 0;
@@ -229,9 +250,13 @@ export class BattleDeploy {
     const cost = unit.base.cost * unit.s.costMul;
     let paid = 0;
     if (!free) {
-      if (!ps || ps.dp + 1e-9 < cost) return false;
-      paid = Math.min(ps.dp, cost);
-      ps.dp = Math.max(0, ps.dp - cost); // paid before `deploy` fires (handlers see the new DP)
+      // 无限费用：不检查、不扣部署费用（房间设置 infiniteCost）
+      if (this.flags.dpInfinite) paid = 0;
+      else {
+        if (!ps || ps.dp + 1e-9 < cost) return false;
+        paid = Math.min(ps.dp, cost);
+        ps.dp = Math.max(0, ps.dp - cost); // paid before `deploy` fires (handlers see the new DP)
+      }
     }
     const sk = unit.skill;
     const keep = keepSp && sk && !sk.noSkill && sk.kind !== 'passive' ? { sp: sk.sp, charges: sk.charges } : null;
@@ -252,12 +277,12 @@ export class BattleDeploy {
       // the DP first: an operator past its timer mostly waits for DP, and the tile checks scan every ally
       const ps = this.getPlayer(u.ownerId);
       const cost = u.base.cost * u.s.costMul;
-      if (!ps || ps.dp + 1e-9 < cost) continue;
+      if (!ps || (!this.flags.dpInfinite && ps.dp + 1e-9 < cost)) continue;
       const [r, c] = this.restTile(u);
       const occ = this._occ[r * COLS + c];
       if (occ && occ.alive && occ !== u) continue;
       if (this.downOn(r, c, u)) continue;
-      ps.dp = Math.max(0, ps.dp - cost);
+      if (!this.flags.dpInfinite) ps.dp = Math.max(0, ps.dp - cost);
       this._deploy(u, { initial: false, tile: r === u.homeR && c === u.homeC ? null : [r, c] });
     }
   }

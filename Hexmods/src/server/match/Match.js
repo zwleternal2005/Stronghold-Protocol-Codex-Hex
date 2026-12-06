@@ -204,6 +204,8 @@
 //   views.js         m.public (statuses, field progress, pendingLp / uniteLeft), the nextEnemies preview, the prep
 //                    scout's m.field
 //   watch.js         spectator seats, g.watch, who is shown which field, resend on reconnect, prep-scout pushes
+//   peek.js          g.peek / m.peek: the 「同盟盟约速查」 flyout's roster channel (every other seat's on-field operator
+//                    ids + elite flags while the flyout is open; per-seat deltas on flush)
 //   intents.js       the g.* / b.* router, emotes, AI 托管, g.unitStats
 //   pause.js         the solo pause
 //   phases.js        INFO_CHECK, BAND_DRAFT (the strategy draft), CUSTOM_CHECK (选择自编, when diyBringLimits is set), BATTLE_CHECK, ROUND_START
@@ -233,23 +235,26 @@ import { GameData } from './gamedata.js';
 import { RealScheduler } from './scheduler.js';
 import { SharedPool, SharedItemPool, drawDisabledBonds } from './pool.js';
 import { PlayerState } from './PlayerState.js';
-import { applyHexEffect, eligibleGift, lowSupplyAvailable } from './hexEffects.js';
+import { applyHexEffect, bondHexDisabled, eligibleGift, hexSeasonRewardsAvailable, lowSupplyAvailable } from './hexEffects.js';
 import { HEX_IMPLEMENTED } from '../../shared/hexCatalog.js';
 
 const combatHexes = new Set(['安慰奖', '低阶调香', '众志合一', '众志合一+', '众志合一++',
   // v0.1.3 战斗内生效
   '空装上阵', '备用电容', '热身完毕', '结阵', '坚定风采', '坚定风采+', '余音护航',
   '引火成书', '背水一战', '海克斯装备集成', '技力传递', '少而精', '第四艺术', '名刀司命！', '深海倾灭']);
-const instantHexes = new Set(HEX_IMPLEMENTED.filter(name => !combatHexes.has(name) || name === '安慰奖'));
+const instantHexes = new Set(HEX_IMPLEMENTED.filter(name => !combatHexes.has(name)
+  || ['安慰奖', '众志合一++', '第四艺术'].includes(name)));
 const bondHexIds = { '奇迹！': 'miraShip', '真正的奇迹！': 'miraShip', '真知灼见': 'visiShip',
   '华尔街之狼': 'investShip', '不再孤独': 'soloShip', '屠宰与手术': 'preciShip', '愈合于铿锵战火': 'docShip' };
 
 function hexAvailable(match, ps, card) {
   const id = bondHexIds[card.name] || (card.bond && ps.gd.bondIds.find(id => ps.gd.bond(id)?.name === card.bond));
-  if (card.bond && (!id || ps.gd.modeInactiveBonds.has(id)
-    || [...match.disabledBonds, ...match.staticInactiveBonds].some(b => b === id || b === card.bond))) return false;
+  // 0.1.7：绑定盟约的卡不再因「本局禁用盟约」被拦——被禁用的盟约同样要能被海克斯点亮。
+  if (card.bond && !id) return false;
   if (card.operators) return fixedSquadAvailable(match, ps, card);
+  if (card.squad) return squadAvailable(match, ps, card);
   if (!combatHexes.has(card.name) && !instantHexes.has(card.name)) return false;
+  if (!hexSeasonRewardsAvailable(ps.gd, card.name)) return false;
   if (card.name === '维多利亚的低级补给') return lowSupplyAvailable(match, ps);
   if (card.name === '随机白银' || card.name === '随机黄金') return eligibleGift(match, ps, card).length > 0;
   if (card.name === '真知灼见') return fixedSquadAvailable(match, ps, { operators: ['渡桥', '空弦'] });
@@ -258,6 +263,14 @@ function hexAvailable(match, ps, card) {
     if (match.bondChoice?.picked === null) return false;
     const opts = { extra: ps.diyStockEntries() };
     if (bond) {
+      // 盟约被本局禁用时，卡仍可把该盟约的干员直接带来（hexEffects 的直取路径），因此改看可见干员而不是商店池。
+      if (bondHexDisabled(match, bond)) {
+        const have = ps.gd.visibleChess.filter(id => {
+          const rec = ps.gd.chess(id);
+          return rec && !rec.isDiy && !rec.isHidden && rec.tier <= ps.shop.level && rec.bonds?.includes(bond);
+        }).length;
+        return have >= (card.name === '屠宰与手术' ? 2 : 1);
+      }
       opts.maxTier = ps.shop.level;
       opts.filter = id => ps.gd.chess(id)?.bonds?.includes(bond) && !match.chessExcluded(ps.gd.chess(id));
     } else opts.tier = card.name === '一阶增援' ? 1 : Math.min(6, Math.ceil(match.round / 2));
@@ -269,6 +282,11 @@ function hexAvailable(match, ps, card) {
 
 function fixedSquadAvailable(match, ps, card) {
   if (!card.operators || match.bondChoice?.picked === null) return false;
+  // 0.1.7：绑定盟约被禁用时改为直接赠与（hexEffects 的直取路径），只要干员在数据里就算可用。
+  const cardBond = card.bond ? ps.gd.bondIds.find(id => ps.gd.bond(id)?.name === card.bond) : null;
+  if (cardBond && bondHexDisabled(match, cardBond)) {
+    return card.operators.every(operator => ps.gd.visibleChess.some(id => ps.gd.chess(id).name === (operator === '艾斯黛尔' ? '艾丝黛尔' : operator)));
+  }
   const needed = new Map();
   for (const operator of card.operators) {
     const name = operator === '艾斯黛尔' ? '艾丝黛尔' : operator;
@@ -282,8 +300,28 @@ function fixedSquadAvailable(match, ps, card) {
     return !pool.has(id) || pool.left(id) >= count;
   });
 }
+/**
+ * 小队增援（0.2.0）：按盟约取 1 / 2 / 3 阶各一张，某阶拿不到时可以用重复补足。
+ * 所以只要该盟约在本局还有任何一名可用干员就算「可投放」——被禁盟约走 hexEffects 的直取路径，
+ * 与 fixedSquadAvailable 同一套口径（干员在数据里且未离池）。
+ */
+function squadAvailable(match, ps, card) {
+  if (!card.squad || match.bondChoice?.picked === null) return false;
+  const cardBond = card.bond ? ps.gd.bondIds.find(id => ps.gd.bond(id)?.name === card.bond) : null;
+  if (!cardBond) return false;
+  const banned = bondHexDisabled(match, cardBond);
+  return ps.gd.visibleChess.some((id) => {
+    const rec = ps.gd.chess(id);
+    if (!rec || rec.isDiy || rec.isHidden || !Array.isArray(rec.bonds) || !rec.bonds.includes(cardBond)) return false;
+    if (banned) return true;
+    if (match.chessExcluded(rec)) return false;
+    const pool = ps.poolOf(ps.gd.baseIdOf(id));
+    return !pool.has(id) || pool.left(id) > 0;
+  });
+}
 import { EffectDispatcher, getDefaultRegistry } from './effectsMeta.js';
 import { setupMatchWaves } from './waves.js';
+import { createEndlessState } from './endless.js';
 import { getBotStrategy, getBotStrategySeats } from './botStrategies.js';
 import { GAME_SPEED, HEADLESS_SLICE_MS } from './fields.js';
 import { MatchPlatform } from './match/platform.js';
@@ -291,6 +329,7 @@ import { MatchInfra } from './match/infra.js';
 import { MatchMessaging } from './match/messaging.js';
 import { MatchViews } from './match/views.js';
 import { MatchWatch } from './match/watch.js';
+import { MatchPeek } from './match/peek.js';
 import { MatchIntents } from './match/intents.js';
 import { MatchPause } from './match/pause.js';
 import { MatchPhases } from './match/phases.js';
@@ -308,6 +347,7 @@ import { installTestTrace } from './testTrace.js';
 import { MatchTestCommands } from './match/testCommands.js';
 import { MatchOffers } from './match/offers.js';
 import { MatchHex } from './match/hex.js';
+import { MatchEndlessGifts } from './match/endlessGifts.js';
 import { createExternalAI } from './llmGate.js';
 
 export { FLOW_TICKER_PRIORITY, DELAYS, BAND_TURN_SECONDS } from './match/common.js';
@@ -355,9 +395,12 @@ export class Match {
           ps.recompute();
           return;
         }
-        if (instantHexes.has(card.name) || card.operators) {
+        if (instantHexes.has(card.name) || card.operators || card.squad) {
           const result = applyHexEffect(match, ps, card);
-          if (result.status !== 'applied' && card.name !== '安慰奖') throw new Error(`海克斯效果未完整执行: ${card.name} ${result.reason || result.status}`);
+          // 0.1.9：partial 不再视为失败。物品池暂时缺货、干员库存不足、手牌已满等都会让效果「部分生效」，
+          // 但卡本身已经拿到手（被动/战斗内/后续回合效果都在），此时抛错会回滚选卡记录而让效果已发的东西
+          // 留在玩家身上（随机黄金 白拿资金+赠品后可重复点击）。真正什么都没做出来的才回滚。
+          if (result.status === 'unimplemented' && card.name !== '安慰奖') throw new Error(`海克斯效果未完整执行: ${card.name} ${result.reason || result.status}`);
         }
       },
       ...opts, globalSettings: normalizeGlobalSettings(opts.globalSettings) };
@@ -541,10 +584,20 @@ export class Match {
     this.factions = setup.factions;
     this.bossId = setup.bossId;
     this.hiddenBossId = setup.hiddenBossId;
-    const bans = drawDisabledBonds(this.gd, this.rngSetup);
+    /** 无尽模式（beta）状态：房间全局设置开启时存在，否则为 null（对局走原路径） */
+    this.endless = createEndlessState(this.gd, this.globalSettings);
+    /**
+     * 全解锁模式（v0.1.8，无尽设置里的开关）：本局不抽签禁用盟约，模式静态禁用表也不再生效——不出现「禁用的盟约组」
+     * 选择、多人房间不显示禁用盟约，全部干员与全部盟约都在牌库里。
+     */
+    this.bondUnlockAll = this.globalSettings?.endlessUnlockAll === true;
+    const bans = this.bondUnlockAll
+      ? { drawn: [], staticOff: [], banned: [] }
+      : drawDisabledBonds(this.gd, this.rngSetup);
     this.bondChoice = bans.choice ?? null;
     this.disabledBonds = bans.drawn;
     this.staticInactiveBonds = bans.staticOff;
+    /** 本局不激活的盟约（仅用于干员供给与 bot 规划；v0.1.8 起不再影响盟约叠层） */
     this.bannedChess = bans.banned;
     this.pool = new SharedPool(this.gd, { banned: bans.banned });
     this.itemPool = new SharedItemPool(this.gd, () => this.order);
@@ -625,7 +678,7 @@ export class Match {
 }
 
 // the method modules, in this order (a name defined twice is an error, never a silent override)
-for (const part of [MatchPlatform, MatchInfra, MatchMessaging, MatchViews, MatchWatch, MatchIntents, MatchPause, MatchPhases, MatchSetupVote, MatchSpDraft, MatchPrep, MatchCombat, MatchClientCombat, MatchRehearsal, MatchReports, MatchUnite, MatchBoss, MatchSettle, MatchTestCommands, MatchOffers, MatchHex]) {
+for (const part of [MatchPlatform, MatchInfra, MatchMessaging, MatchViews, MatchWatch, MatchPeek, MatchIntents, MatchPause, MatchPhases, MatchSetupVote, MatchSpDraft, MatchPrep, MatchCombat, MatchClientCombat, MatchRehearsal, MatchReports, MatchUnite, MatchBoss, MatchSettle, MatchTestCommands, MatchOffers, MatchHex, MatchEndlessGifts]) {
   for (const key of Reflect.ownKeys(part.prototype)) {
     if (key === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(Match.prototype, key)) throw new Error(`Match.${String(key)} is defined twice`);

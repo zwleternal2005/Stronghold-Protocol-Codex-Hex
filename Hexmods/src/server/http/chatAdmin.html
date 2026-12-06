@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>卫戍协议 · 云服管理</title>
+  <style>
+    :root { color-scheme: dark; font: clamp(12px, 2.1vw, 16px)/1.5 system-ui, sans-serif; color: #e7eeec; background: #101716; }
+    body { margin: 0; padding: 2rem 1rem; }
+    main, dialog { padding: 1.5rem; background: #18201f; border: 1px solid #3b5750; border-top: 3px solid #54cfb1; }
+    main { max-width: 54rem; margin: auto; }
+    h1 { margin: 0 0 .5rem; font-size: 1.5rem; }
+    h2 { margin: 0; font-size: 1.15rem; }
+    h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; }
+    p { margin: .5rem 0 1rem; color: #b8cbc5; }
+    a { color: #7ee0c5; }
+    label { display: block; margin: 1rem 0 .35rem; }
+    input, select, textarea, button { box-sizing: border-box; font: inherit; color: inherit; padding: .45rem .65rem; border: 1px solid #546b65; border-radius: .2rem; background: #0e1615; }
+    input, textarea { width: 100%; }
+    textarea { resize: vertical; }
+    button { cursor: pointer; }
+    button:disabled { cursor: default; opacity: .65; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid #7ee0c5; outline-offset: 2px; }
+    .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+    .panel { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid #3b5750; }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th, td { padding: .55rem .45rem; border-bottom: 1px solid #334943; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+    th { color: #b8cbc5; }
+    th:last-child { width: 12rem; }
+    .row-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .danger { border-color: #a96e63; color: #ffd0c6; }
+    dialog { width: min(29rem, calc(100% - 5rem)); color: inherit; }
+    dialog::backdrop { background: #07100dd9; }
+    #operation-target { white-space: pre-wrap; overflow-wrap: anywhere; }
+    #publish { background: #266555; border-color: #5ad0b3; }
+    #current { margin: 0; padding: .65rem; min-height: 1.5rem; white-space: pre-wrap; overflow-wrap: anywhere; background: #111b19; border-left: 2px solid #548e7e; font: inherit; }
+    #status, #moderation-status { min-height: 1.5rem; margin-bottom: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>卫戍协议云服管理</h1>
+    <section id="connect">
+      <p>先运行同目录的「连接公告后台」，保持连接窗口开启。</p>
+      <a href="http://127.0.0.1:13217/">打开云服管理后台</a>
+    </section>
+    <div id="operator" hidden>
+      <label for="access">管理令牌</label>
+      <input id="access" type="password" autocomplete="off" spellcheck="false">
+      <section class="panel" aria-labelledby="announcements-heading">
+        <h2 id="announcements-heading">置顶公告</h2>
+        <p>公告会同步置顶到大厅、房间和对局。</p>
+        <div class="actions"><button id="read" type="button" disabled>查看当前公告</button></div>
+        <h3>当前公告</h3>
+        <pre id="current" aria-live="polite">尚未读取</pre>
+        <label for="role">发布身份</label>
+        <select id="role"><option value="creator">制作者</option><option value="system">系统</option></select>
+        <label for="text">公告内容（最多 800 字）</label>
+        <textarea id="text" rows="7"></textarea>
+        <div class="actions">
+          <button id="publish" type="button" disabled>发布置顶</button>
+          <button id="withdraw" type="button" disabled>撤下公告</button>
+        </div>
+        <p id="status" role="status"></p>
+      </section>
+      <section class="panel" aria-labelledby="moderation-heading">
+        <h2 id="moderation-heading">玩家与房间管理</h2>
+        <div class="actions"><button id="moderation-read" type="button" disabled>刷新管理列表</button></div>
+        <p id="moderation-status" role="status"></p>
+        <div id="moderation-data" hidden>
+          <h3 id="players-heading">在线玩家</h3>
+          <div class="table-scroll">
+            <table aria-labelledby="players-heading">
+              <thead><tr><th scope="col">博士代号</th><th scope="col">IP 地址</th><th scope="col">房间码</th><th scope="col">操作</th></tr></thead>
+              <tbody id="moderation-players"></tbody>
+            </table>
+          </div>
+          <h3 id="rooms-heading">现存房间</h3>
+          <div class="table-scroll">
+            <table aria-labelledby="rooms-heading">
+              <thead><tr><th scope="col">房间名称</th><th scope="col">房间码</th><th scope="col">人数</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+              <tbody id="moderation-rooms"></tbody>
+            </table>
+          </div>
+          <h3 id="banned-heading">永久封禁名单</h3>
+          <div class="table-scroll">
+            <table aria-labelledby="banned-heading">
+              <thead><tr><th scope="col">IP 地址</th><th scope="col">封禁时间</th><th scope="col">操作</th></tr></thead>
+              <tbody id="moderation-banned"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <dialog id="operation-dialog" aria-labelledby="operation-title" aria-describedby="operation-description operation-target">
+        <h2 id="operation-title"></h2>
+        <p id="operation-description"></p>
+        <p id="operation-target" dir="auto"></p>
+        <label for="confirmation">操作确认密码</label>
+        <input id="confirmation" type="password" maxlength="128" autocomplete="off" spellcheck="false" autofocus>
+        <div class="actions">
+          <button id="operation-cancel" type="button">取消</button>
+          <button id="operation-submit" class="danger" type="button" disabled></button>
+        </div>
+      </dialog>
+    </div>
+  </main>
+  <!-- admin-client -->
+</body>
+</html>

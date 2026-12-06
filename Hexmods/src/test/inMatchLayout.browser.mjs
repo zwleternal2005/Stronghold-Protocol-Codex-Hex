@@ -63,7 +63,7 @@ function snapshot(f) {
     progress: f.ps.bandProgressView(), refreshes: f.ps.round.refreshes,
     gainedChess: f.ps.round.gainedChess, intents: f.intents, sent: f.sent };
 }
-const allowedIntents = new Set(['g.buySlot', 'g.refresh', 'g.freeze', 'g.levelUp', 'g.buy', 'g.command']);
+const allowedIntents = new Set(['g.buySlot', 'g.refresh', 'g.freeze', 'g.levelUp', 'g.buy', 'g.command', 'g.morphBody', 'g.morphBuy']);
 function intent(f, message) {
   const invalid = validateC2S(message);
   let result;
@@ -150,6 +150,7 @@ import {BandCommand} from '/js/ui/bandCommand.js';
 import {EffectsList} from '/js/ui/effectsList.js';
 import {TopBar} from '/js/ui/hud.js';
 import {ShopBar} from '/js/ui/shopBar.js';
+import {MorphShopModal} from '/js/ui/morphShop.js';
 import {FullscreenButton} from '/js/ui/device.js';
 import {data} from '/js/data.js';
 import {net} from '/js/net.js';
@@ -166,7 +167,7 @@ function send(t,p){void net.request(t,p).catch(e=>{scheduleReport('intent-reject
 function applyTheme(){if(theme===null)return;const bar=document.querySelector('.shopbar--reg');if(bar){if(theme&&bar.getAttribute('data-reg-theme')!==theme)bar.setAttribute('data-reg-theme',theme);else if(!theme&&bar.hasAttribute('data-reg-theme'))bar.removeAttribute('data-reg-theme');}}
 let timer=null;const reasons=new Set();
 function scheduleReport(reason='event'){reasons.add(reason);if(timer!==null)return;timer=setTimeout(()=>{timer=null;applyTheme();capture();},160);}
-function App(){const barRef=useRef(null),[snap,setSnap]=useState(state),[remote,setRemote]=useState(false),[collapsed,setCollapsed]=useState(false);applyState=setSnap;
+function App(){const barRef=useRef(null),[snap,setSnap]=useState(state),[remote,setRemote]=useState(false),[collapsed,setCollapsed]=useState(false),[morphOpen,setMorphOpen]=useState(false);applyState=setSnap;
  useEffect(()=>{applyTheme();scheduleReport('render');});
  controls=async action=>{if(['passive','active','targeted','locked'].includes(action))await reset(action);else if(action==='reset')await reset(snap.kind);else if(action==='cap9')await reset('passive','cap9');else if(action==='remote')setRemote(v=>!v);else if(action==='collapse')setCollapsed(v=>!v);else if(action==='checks'){checks=await api('/checks',{});}scheduleReport(action);};
  const priv=snap.priv,command=priv.command,effects=priv.effects||[];
@@ -174,7 +175,8 @@ function App(){const barRef=useRef(null),[snap,setSnap]=useState(state),[remote,
  return html\`<div class="screen gm gm--reg"><div class="gm__field"></div><div class="gm__hud">
  <\${TopBar} pub=\${{phase:PHASE.COMBAT,round:snap.round,players:[]}} priv=\${priv} hud=\${{dp:30}} conn=\${{status:'online'}} onExit=\${()=>{}} onDrawer=\${()=>{}} onReady=\${()=>{}} />
  <div class="gm__effects"><\${EffectsList} hexPicks=\${[{name:'文火猛炖',rarity:'彩'},{name:'产能不足喵',rarity:'银'},{name:'真得苟住',rarity:'金'}]} effects=\${remote?effects.map(e=>({...e,name:'队友：'+e.name})):effects} ownCommandId=\${remote||collapsed?null:command?.effectId}/></div>
- <\${ShopBar} priv=\${priv} editable=\${!remote} collapsed=\${collapsed} barRef=\${barRef} commandTile=\${commandTile} onCollapse=\${setCollapsed} onBuy=\${slot=>send('g.buy',{slot})} onLevel=\${()=>send('g.levelUp')} onRefresh=\${()=>send('g.refresh')} onFreeze=\${()=>send('g.freeze')} onBuySlot=\${()=>send('g.buySlot')} onDetail=\${()=>{}} />
+ <\${ShopBar} priv=\${priv} editable=\${!remote} collapsed=\${collapsed} barRef=\${barRef} commandTile=\${commandTile} onCollapse=\${setCollapsed} onBuy=\${slot=>send('g.buy',{slot})} onLevel=\${()=>send('g.levelUp')} onRefresh=\${()=>send('g.refresh')} onFreeze=\${()=>send('g.freeze')} onBuySlot=\${()=>send('g.buySlot')} onDetail=\${()=>{}} onMorphShop=\${()=>setMorphOpen(true)} />
+ <\${MorphShopModal} shop=\${priv.shop} open=\${morphOpen&&!remote} funds=\${Number(priv.funds)||0} onClose=\${()=>setMorphOpen(false)} onBuy=\${itemId=>send('g.morphBuy',{itemId})} onBuyBody=\${()=>send('g.morphBody')} />
  <div class="gm__corner"><button class="gm__gear">交流</button><button class="gm__gear">设置</button><button class="gm__gear">书</button><\${FullscreenButton} class="gm__gear gm__fs"/><button class="gm__gear gm__metrics">DPS</button></div>
  </div></div><\${UiHosts}/>\`;
 }
@@ -187,7 +189,7 @@ function hitTest(el){const b=rect(el);if(!b||b.width<=0||b.height<=0)return null
 function clipping(el){const b=rect(el),out=[];if(!b||!b.width||!b.height)return out;if(!contains({left:0,top:0,right:innerWidth,bottom:innerHeight},b))out.push('viewport');for(let p=el.parentElement;p&&p!==document.documentElement;p=p.parentElement){const s=getComputedStyle(p),r=rect(p);if((/hidden|clip|scroll|auto/.test(s.overflowX)&&(b.left<r.left-1||b.right>r.right+1))||(/hidden|clip|scroll|auto/.test(s.overflowY)&&(b.top<r.top-1||b.bottom>r.bottom+1)))out.push(label(p));}return out;}
 function textMetrics(el){const b=rect(el),style=getComputedStyle(el),range=document.createRange();range.selectNodeContents(el);const lines=[...range.getClientRects()].map(r=>({left:r.left,right:r.right,top:r.top,bottom:r.bottom}));const owner=rect(el.closest('button')||el);return{element:label(el),text:el.textContent.trim(),bounds:b,scroll:[el.scrollWidth,el.scrollHeight],client:[el.clientWidth,el.clientHeight],overflow:el.scrollWidth>el.clientWidth+1||el.scrollHeight>el.clientHeight+1,glyphOutsideButton:lines.some(r=>!contains(owner,r)),lineHeight:style.lineHeight,fontSize:style.fontSize};}
 function capture(){
- const selectors=['.band-command','.shopbar__remain','.toolbtn--ice','.toolbtn--amber'];
+ const selectors=['.band-command','.shopbar__remain','.toolbtn--morph','.toolbtn--ice','.toolbtn--amber'];
  const toolbar=selectors.map(sel=>{const el=document.querySelector(sel);return{sel,bounds:rect(el),hit:hitTest(el),clipping:el?clipping(el):[],text:el?.textContent,disabled:el?.getAttribute('aria-disabled'),nativeDisabled:el?.disabled};});
  const c=box('.band-command'),f=box('.toolbtn--ice'),bar=box('.shopbar'),dp=box('.dpbox'),band=box('.gtop__band');
  const overlaps=[];for(let i=0;i<toolbar.length;i++)for(let j=i+1;j<toolbar.length;j++)if(overlap(toolbar[i].bounds,toolbar[j].bounds))overlaps.push([toolbar[i].sel,toolbar[j].sel]);

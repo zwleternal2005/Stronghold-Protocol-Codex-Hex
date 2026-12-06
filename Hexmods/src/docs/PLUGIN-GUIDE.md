@@ -194,6 +194,12 @@ cubic-bezier 四个坐标（x 为 0–1，y 为有限数）。只保存修改过
 不会误称可穿戴。清除素材后再改名称、重命名皮肤键或保存，不会把旧素材恢复。模板声明 `assets.add` 和
 `assets.override`，兼容本机已有或其他内容插件提供的干员；只改外观，不改变内容哈希。详见 [SKINS.md](SKINS.md)。
 
+时装还可以带自己的语音（#733）：在皮肤记录里写 `voice`（中文）、`voiceJp`、`voiceEn`、`voiceKr`、`voiceNative`，槽名和
+`audio.voice` 相同（`start`、`faceEnemy`、`select`、`place`、`skill1` …），每槽一个音频文件或 1–16 个的列表。穿这套时装时，
+有录音的槽播时装的，没有的槽（或空列表）播干员原声；配音语言仍按玩家的「语音语言」设置，时装不会改变语言。所以时装的
+`voiceEn`、`voiceKr`、`voiceNative` 只在服务器也有这名干员的同种配音时才会播；没有时选这种配音的玩家听的是中文（[ASSUMED]
+一名干员所有槽说同一种语言）。这个表单暂时不编辑语音，需要在插件的 overlay 里手写，写法见 [PLUGINS.md](PLUGINS.md) §9 和 [SKINS.md](SKINS.md)「Outfit voices」。
+
 ## 分享和安装
 
 - 把 zip 发给别人。对方把它**解压到服务器的 `plugins/` 文件夹**里（解压出来的文件夹名就是插件 id），不需要重启服务器，刷新页面就能在插件面板里看到。
@@ -786,7 +792,7 @@ Kazdel/Rhodes 同样不能仅靠数据恢复自定义行为。结城理原包未
 没有本机客户端、没有对应资源或跳过提取时，插件自带美术照常显示，否则仍可能缺图或使用通用棋子标记。
 提取后重启服务并刷新页面。不会下载官方美术，也不额外提取时装、完整立绘、语音或改动玩法数据。
 [ASSUMED] 已有安装素材的同名槽位优先，部分提取保留先前成功的槽位；检测要求基础图片与正反面模型，
-缓存官方表声明有精二时也检查精二图片。文件只写入忽略的本地美术目录，具体路径和隔离提取见 [ASSETS.md](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.0/docs/ASSETS.md#official-operator-art-referenced-by-plugins-031)。
+缓存官方表声明有精二时也检查精二图片。文件只写入忽略的本地美术目录，具体路径和隔离提取见 [ASSETS.md](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.2/docs/ASSETS.md#official-operator-art-referenced-by-plugins-031)。
 
 借用官方特效，在干员 JSON 顶层写 `"fx":{"unit":"char_112_siege","skills":{"0":"skchr_siege_3"}}`。
 这里的 `0` 是本插件技能的第一个槽位，右边是要借用的官方技能。它只决定画面，不继承数值、技能逻辑或模型。
@@ -875,10 +881,10 @@ JSON 文件里写 `{ "dsl": 1, "meta": { "on": [{ "when": "gain", "do": [{ "gain
 完整事件、库存规则、schema 与可复制的两份规格见 [PLUGIN-DSL 第10节](PLUGIN-DSL.md#10-干员特质031671)。
 ## 声明式交互窗口（0.3.1，PR #682）
 
-感谢 **@DuolaCCCCat** 的 PR #682（#681）。把 [示例插件](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.0/docs/examples/offers-demo/plugin.json) 所在目录复制到
+感谢 **@DuolaCCCCat** 的 PR #682（#681）。把 [示例插件](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.2/docs/examples/offers-demo/plugin.json) 所在目录复制到
 `plugins/offers-demo/`，执行 `node tools/plugin.mjs check plugins/offers-demo`，然后在房间中启用。
-示例没有脚本和官方美术；[窗口声明](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.0/docs/examples/offers-demo/offers.json) 在第 1、3、9 轮的官方机变结束后打开，
-[候选卡片](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.0/docs/examples/offers-demo/cards.json) 各自声明名称、说明、符号图标和收益。
+示例没有脚本和官方美术；[窗口声明](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.2/docs/examples/offers-demo/offers.json) 在第 1、3、9 轮的官方机变结束后打开，
+[候选卡片](https://github.com/sganggs/Stronghold-Protocol/blob/v0.4.2/docs/examples/offers-demo/cards.json) 各自声明名称、说明、符号图标和收益。
 
 清单用 `api: 2`、`permissions: ["offers"]` 和 `offers: ["offers.json"]`，只允许 content/script/trusted 类；
 JSON Schema 与清单读取器共同校验示例，检查路径、API、类别、权限及对应内容。只有本插件内的 JSON 数组或

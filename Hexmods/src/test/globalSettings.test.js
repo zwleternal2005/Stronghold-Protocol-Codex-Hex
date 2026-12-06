@@ -247,8 +247,14 @@ test('单人创建前入口和房间入口接入真实设置控件与写通道',
   assert.match(ui, /type="range" min="0" max="10" step="1"/);
   assert.match(ui, /difficultyMercy/);
   assert.match(ui, /infiniteFunds/);
+  assert.match(ui, /infiniteCost/);
+  assert.match(ui, /破解版/);
   assert.match(ui, /classicAutoChess/);
-  assert.match(ui, /研发中 \/ 未开放/);
+  assert.match(ui, /endlessEnabled/);
+  assert.match(ui, /endlessWaveGain/);
+  assert.match(ui, /endlessBossGain/);
+  assert.match(ui, /无尽设置/);
+  assert.match(ui, /global-settings__beta/);
 });
 
 test('房间全局设置只有底部入口，位于所有身份的 GoButton 左侧', async () => {
@@ -467,4 +473,45 @@ test('所有设置相关改动使用 CRLF', async () => {
     assert.ok(text.includes('\r\n'), file);
     assert.doesNotMatch(text, /(?<!\r)\n/, file);
   }
+});
+
+test('经典自走棋模式（保留资金）不再弹「剩余资金」提示', async () => {
+  const { readyFundsPrompt } = await import('../public/js/ui/gameLogic/shop.js');
+  const priv = { funds: 4, bandId: 'band_prop', alive: true, ready: false };
+  assert.ok(readyFundsPrompt(priv, { ready: true }), '默认仍提示');
+  assert.equal(readyFundsPrompt(priv, { ready: true, keepFunds: true }), null);
+  assert.equal(readyFundsPrompt(priv, { ready: true, autoplay: true }), null);
+  assert.equal(readyFundsPrompt({ ...priv, funds: 0 }, { ready: true }), null);
+  const game = await readFile(new URL('../public/js/screens/game.js', import.meta.url), 'utf8');
+  assert.ok(game.includes(String.raw`roomKeepFunds = useStore((s) => s.room?.globalSettings?.classicAutoChess === true)`));
+  assert.ok(game.includes(`keepFunds: L.keepFunds`));
+});
+
+test('infiniteCost：无限部署费用默认关闭，开启后战斗内始终 99，且与破解版无限资金互不影响', () => {
+  assert.equal(GLOBAL_SETTINGS_DEFAULTS.infiniteCost, false);
+  assert.equal(GLOBAL_SETTINGS_DEFAULTS.infiniteFunds, false);
+  assert.equal(normalizeGlobalSettings({ infiniteCost: true }).infiniteCost, true);
+  assert.equal(normalizeGlobalSettings({ infiniteCost: true }).infiniteFunds, false);
+  assert.equal(validateC2S({ t: 'room.setGlobalSettings', settings: { infiniteCost: true } }), null);
+  assert.match(validateC2S({ t: 'room.setGlobalSettings', settings: { infiniteCost: 1 } }) || '', /bad field settings|settings/);
+
+  // 战斗内：dP 被钉在 dpMax（默认 99），即使中途被扣也立刻回满
+  const h = makeBattle({ flags: { dpInfinite: true }, units: [{ chessId: chessRec().id, row: 11, col: 5 }] });
+  try {
+    const ps = h.battle.getPlayer('p1');
+    assert.equal(ps.dp, h.battle.flags.dpMax);
+    ps.dp = 3;
+    h.step(1);
+    assert.equal(ps.dp, h.battle.flags.dpMax);
+  } finally { h.battle.dispose?.(); }
+
+  // 未开启时维持原版：从 dpInit 起步按 dpPerSec 恢复
+  const plain = makeBattle({ units: [{ chessId: chessRec().id, row: 11, col: 5 }] });
+  try {
+    const ps = plain.battle.getPlayer('p1');
+    assert.equal(ps.dp, plain.battle.flags.dpInit);
+    ps.dp = 1;
+    plain.step(1);
+    assert.ok(ps.dp > 1 && ps.dp <= plain.battle.flags.dpMax);
+  } finally { plain.battle.dispose?.(); }
 });

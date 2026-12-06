@@ -13,6 +13,7 @@ import { isPotential, isCultivate } from '../../../shared/potential.js';
 import { setupUnitKit } from '../content/index.js';
 import { installTraitAttackSpeed } from '../content/traitMods.js';
 import { installHexBattleHooks, applyHexDeepSeaUnit, initHexDeepSeaPlayer } from './hexmods.js';
+import { applyEndlessGiftUnit } from './endlessGift.js';
 import { clone } from './util.js';
 
 export class BattlePlayers {
@@ -36,10 +37,11 @@ export class BattlePlayers {
       bandId: p.bandId ?? null,
       playerEffects: clone(p.playerEffects ?? []),
       lpForBoss: p.lpForBoss ?? null,
-      dp: this.flags.dpInit,
+      dp: this.flags.dpInfinite ? this.flags.dpMax : this.flags.dpInit,
       units: [],
       input: p,
     };
+    for (const [id, bond] of Object.entries(ps.bonds)) if (bond && (this.data.regulationLayers && this.data.rawBond?.(id)?.noStack)) bond.layers = 0;
     if (this.opts.morphPairing === 'plus') ps.morphPairing = 'plus';
     this.players.push(ps);
     this._perPlayer[ps.playerId] = {
@@ -49,6 +51,12 @@ export class BattlePlayers {
       killed: 0, total: 0, leaked: [], perfect: true, killedInTotal: 0, leakedInTotal: 0,
       layerGains: {}, coins: 0, damageDealt: 0, bossDamage: 0, healingDone: 0, deaths: 0, unitsEnd: [], unitStats: [],
     };
+    // Restore the helper's own-battle temporary layers before installing any content. Unite cannot gain more.
+    if (this.kind === 'unite' && p.tempLayers && typeof p.tempLayers === 'object') {
+      const entries = Object.entries(p.tempLayers).filter(([id, n]) => id && !(this.data.regulationLayers && this.data.rawBond?.(id)?.noStack) && Number.isFinite(n) && n > 0)
+        .map(([id, n]) => [id, Math.min(Number.MAX_SAFE_INTEGER, Math.floor(n))]).filter(([, n]) => n > 0);
+      if (entries.length) (this._temporaryLayers ||= new Map()).set(ps.playerId, new Map(entries));
+    }
     const late = [];
     for (const u of [...(p.units ?? []), ...(p.commandReserves ?? [])]) {
       try {
@@ -174,6 +182,7 @@ export class BattlePlayers {
     u.items = [...(inp.items ?? [])];
     applyHexDeepSeaUnit(this, u, inp);
     if (inp.itemProgress) u.itemProgress = inp.itemProgress.map(p => ({ ...p }));
+    if (inp.garrisonTags) u.garrisonTags = structuredClone(inp.garrisonTags);
     u.carry = inp.carryState ?? null;
     // 练度 (自持有, 0.2.2): the owned operator's ×ATK / ×DEF / ×max HP (units.js Πmul) — never a 补位 stand-in's nor a
     // prototype 自选 pick's (another character than the one the player owns)
@@ -228,12 +237,14 @@ export class BattlePlayers {
   /**
    * Field an operator that was not on the board (规程 bench switch: 卡西米尔 melee piece, 阿戈尔 any piece).
    * Field tiles, like spawnToken. Does not spend the match hand. Refuses a tile outside the rect, a living unit
-   * (`unitAt`) or a knocked-out operator (`downOn`). `opts.loadout` is getChess's loadout (null = the record's
-   * default); `opts.stats` overwrite base stats before setup. Returns the operator, or null.
+   * (`unitAt`, except a 卡尔顿 that `yieldsDeployTile`) or a knocked-out operator (`downOn`). `opts.loadout` is
+   * getChess's loadout (null = the record's default); `opts.stats` overwrite base stats before setup. Returns the
+   * operator, or null.
    */
   spawnOperator(playerId, chessId, row, col, opts = {}) {
     if (!Number.isInteger(row) || !Number.isInteger(col) || !this.grid.inRect(row, col)) return null;
-    if (this.unitAt(row, col) || this.downOn(row, col)) return null;
+    const occ = this.unitAt(row, col);
+    if ((occ && !this.yieldsDeployTile(occ)) || this.downOn(row, col)) return null;
     const ps = this.getPlayer(playerId);
     if (!ps) return null;
     const def = this.data.getChess(chessId, opts.loadout ?? null);
@@ -253,6 +264,7 @@ export class BattlePlayers {
 
   /** Resolve kit/profile/skill for a unit (called by content/index.js; safe to call again). */
   _setupUnit(u, kit = null) {
+    if (u.kind === 'op') applyEndlessGiftUnit(this, u);
     if (u.kind === 'op' && !u._hexInstalled) {
       u._hexInstalled = true;
       const picks = u.player?.input?.hexPicks || [];

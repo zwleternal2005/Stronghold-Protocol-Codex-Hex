@@ -5,7 +5,8 @@
 // Installed on Match.prototype by server/match/Match.js (a method container: never instantiated; `this` is the match).
 
 import { PHASE, ERR } from '../../../shared/constants.js';
-import { buildNormalWave, buildBossWave } from '../waves.js';
+import { buildNormalWave, buildBossWave, buildEndlessWave } from '../waves.js';
+import { endlessKindAt, endlessScale, endlessRepRound } from '../endless.js';
 import { pairPlayers, bossPairSalt } from '../finalAssault.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
 import { OK, fail, DELAYS, BAND_TURN_SECONDS } from './common.js';
@@ -23,6 +24,9 @@ export class MatchPhases {
       this.pickBotBondGroup(ps);
       ps.infoReady = true;
     }
+    // 规程 solo: the official 1/3 确认本局信息 opens with the first group already activated; the player may switch until
+    // 准备就绪 (the owner's recording of 2026-11-30, 0:04 – 0:36: left group lit at once, right, left again)
+    this.preselectBondGroup();
     // solo: no time limit (the player confirms); co-op: the official 25 s guard
     this.setDeadline(this.soloUntimed ? 0 : this.gd.timer('infoCheck'), () => this.enterBandDraft());
     this.markPublic();
@@ -31,16 +35,63 @@ export class MatchPhases {
     this.maybeEndInfo();
   }
 
+  /**
+   * An AI seat's pick (at INFO_CHECK's start, or a seat handed to the AI — 托管 — during it): the group of its plan's or
+   * strategy's core. The briefing's own default (preselectBondGroup) is provisional: a seat taken over before its player
+   * switched groups chooses as if nothing were chosen yet (both groups open, so its plan can see either group's cores);
+   * a player's own switch stays.
+   */
   pickBotBondGroup(ps) {
-    if (this.bondChoice?.picked === null) this.pickBondGroup(ps, botPickBondGroup(this, ps), this.setupRevision);
+    const choice = this.bondChoice;
+    if (!choice || this.phase !== PHASE.INFO_CHECK || this.setupVote) return;
+    if (choice.picked !== null && !this._bondPreset) return;
+    if (choice.picked !== null) this.applyBondGroup(null);
+    this.pickBondGroup(ps, botPickBondGroup(this, ps), this.setupRevision);
   }
 
+  /** Whether solo 规程's core group is unsettled or can still be switched (INFO_CHECK): no copies may leave the pool. */
+  bondChoiceOpen() {
+    return !!this.bondChoice && (this.bondChoice.picked === null || this.phase === PHASE.INFO_CHECK);
+  }
+
+  /** The official default: group 1 lit when the briefing opens (an AI seat's own pick, made first, stays).
+   * `_bondPreset` (the match's own, not in m.public) marks it provisional until a player picks. */
+  preselectBondGroup() {
+    if (this.phase === PHASE.INFO_CHECK && !this.setupVote && this.bondChoice?.picked === null) {
+      this.applyBondGroup(0);
+      this._bondPreset = true;
+    }
+  }
+
+  /**
+   * g.bondGroup: activate one of solo 规程's two core groups — again and again while INFO_CHECK runs, until this player
+   * confirms (准备就绪; the official switch, recording of 2026-11-30). Picking the active group again changes nothing.
+   */
   pickBondGroup(ps, idx, revision) {
-    if (this.phase !== PHASE.INFO_CHECK || this.setupVote || !this.bondChoice || this.bondChoice.picked !== null) return fail(ERR.WRONG_PHASE);
+    if (this.phase !== PHASE.INFO_CHECK || this.setupVote || !this.bondChoice) return fail(ERR.WRONG_PHASE);
     if (ps.left || !this.players.has(ps.playerId)) return fail(ERR.NOT_IN_ROOM);
     if (revision !== this.setupRevision || !Number.isInteger(idx) || idx < 0 || idx > 1) return fail(ERR.BAD_TARGET);
+    // a confirmed briefing keeps its group
+    if (ps.infoReady && this.bondChoice.picked !== null) return fail(ERR.WRONG_PHASE);
+    this.applyBondGroup(idx);
+    this._bondPreset = false;
+    return OK;
+  }
+
+  /**
+   * Make group `idx` the active one: the other group's bonds join the drawn set (on a switch, the group left before
+   * leaves it), and the banned chess, the pool and every player's provisional 自选 stock are rebuilt from that set.
+   * `null` takes the choice back to none (both groups open, the match's opening state; pickBotBondGroup only).
+   * No RNG or stock is consumed (bannedChessForBonds, SharedPool, buildDiyStock), so a switch leaves the match where a
+   * first pick of the same group would.
+   */
+  applyBondGroup(idx) {
+    const choice = this.bondChoice;
+    if (choice.picked === idx) return;
     // INFO_CHECK has no shop roll or opening grants. Rebuild its provisional stock before the strategy draft.
-    const drawn = [...this.disabledBonds, ...this.bondChoice.groups[1 - idx]].sort();
+    const left = choice.picked === null ? [] : choice.groups[1 - choice.picked];
+    const base = this.disabledBonds.filter((b) => !left.includes(b));
+    const drawn = [...base, ...(idx === null ? [] : choice.groups[1 - idx])].sort();
     const banned = bannedChessForBonds(this.gd, drawn, this.staticInactiveBonds);
     const pool = new SharedPool(this.gd, { banned });
     const off = new Set([...drawn, ...this.staticInactiveBonds]);
@@ -48,14 +99,13 @@ export class MatchPhases {
     this.disabledBonds = drawn;
     this.bannedChess = banned;
     this.pool = pool;
-    this.bondChoice.picked = idx;
+    choice.picked = idx;
     for (const [i, p] of this.order.entries()) {
       p.diyStock = stocks[i].stock;
       p.diyBanned = stocks[i].banned;
       this.markPrivate(p);
     }
     this.markPublic();
-    return OK;
   }
 
   maybeEndInfo() {
@@ -78,8 +128,8 @@ export class MatchPhases {
    */
   enterBandDraft() {
     if (this.phase !== PHASE.INFO_CHECK) return;
-    // [ASSUMED] A human who confirms or times out without choosing keeps the seeded first group.
-    if (this.bondChoice?.picked === null) this.pickBondGroup(this.order[0], 0, this.setupRevision);
+    // the briefing opens on the first group (preselectBondGroup); kept here for a choice settled nowhere else
+    if (this.bondChoice?.picked === null) this.applyBondGroup(0);
     this.phase = PHASE.BAND_DRAFT;
     // The opening is settled, so no reroll cooldown outlives this phase.
     this._rerollStartAt.clear();
@@ -316,8 +366,8 @@ export class MatchPhases {
   }
 
   /**
-   * The bring a seat gets when it does not choose: a bot's ranked picks, otherwise the first legal slots per tier
-   * [ASSUMED]. An empty bot roster is synthesized first.
+   * The bring for a controlled seat: a bot's ranked picks, or the first legal slots for a player who enabled autoplay
+   * [ASSUMED]. An empty bot roster is synthesized first. A live human who does not confirm brings nothing.
    * @param {any} ps
    * @returns {string[]}
    */
@@ -409,7 +459,7 @@ export class MatchPhases {
     this._diyAdvanceTimer = null;
     void timeout;
     for (const ps of this.order) {
-      if (ps.diyBring == null) this._applyDiyBring(ps, this._diyChoice(ps));
+      if (ps.diyBring == null) this._applyDiyBring(ps, ps.botControlled ? this._diyChoice(ps) : []);
     }
     this.enterBattleCheck();
   }
@@ -454,9 +504,15 @@ export class MatchPhases {
     // round start: its recompute() checks the board on the field the player deploys on this round (deployFieldOf reads
     // the boss pairing), so R14 → R15 never re-checks a boss-field board against the normal field (user playtest #5
     // item 7). rngWaves is used only here, so the order leaves every random stream unchanged.
-    const isBoss = r === this.gd.bossRound || r === this.gd.hiddenRound;
+    const endlessKind = endlessKindAt(this.endless, r);
+    const isBoss = r === this.gd.bossRound || r === this.gd.hiddenRound
+      || endlessKind === 'boss' || endlessKind === 'hidden';
     if (isBoss) {
       this._planBossWaves();
+    } else if (endlessKind === 'normal') {
+      // 无尽普通波：最后 9–13 关的出怪规则 + 成长后的倍率（每个波次重新抽一个代表回合）
+      this.endless.repRound = endlessRepRound(this.gd, this.rngWaves);
+      this.wave = buildEndlessWave(this.gd, this.rngWaves, this.factions, this.endless.repRound, endlessScale(this.gd, this.endless, 'normal'));
     } else {
       this.wave = buildNormalWave(this.gd, this.rngWaves, this.factions, r);
     }
@@ -481,8 +537,12 @@ export class MatchPhases {
   /** The round's pairs and their templates, generated before the prep preview / board validation. */
   _planBossWaves() {
     const r = this.round;
-    const hidden = r === this.gd.hiddenRound && r !== this.gd.bossRound;
+    const endlessKind = endlessKindAt(this.endless, r);
+    const hidden = endlessKind === 'hidden' || (r === this.gd.hiddenRound && r !== this.gd.bossRound);
     const bossId = hidden ? this.hiddenBossId : this.bossId;
+    // 无尽 Boss 战复用主流程 14 / 15 关的模板与敌人组合，倍率换成成长后的 scale
+    const pickRound = endlessKind ? (hidden ? (this.gd.hiddenRound || this.gd.bossRound) : this.gd.bossRound) : r;
+    const scale = endlessKind ? endlessScale(this.gd, this.endless, endlessKind) : null;
     // Pairing uses an independent seeded draw, consuming no shop, wave, draft or battle randomness. The Hidden Core
     // draws its pairs and sides anew (GitHub #845: the official R15 of BV1VCXyBjEN1 p1 pairs 1-2 / 3-4 after an R14 of
     // 1-4 / 2-3; DESIGN §35.27, superseding §30.12's kept partners) from a stream of its own, so the Final Assault's
@@ -495,7 +555,7 @@ export class MatchPhases {
     this.bossPairsRound = r;
     this.bossWaves = groups.map((g) => ({
       players: g.map((p) => p.playerId),
-      wave: buildBossWave(this.gd, this.rngWaves, this.factions, r, { bossId, solo: this.isSolo || g.length === 1 }),
+      wave: buildBossWave(this.gd, this.rngWaves, this.factions, r, { bossId, solo: this.isSolo || g.length === 1, pickRound, scale }),
     }));
   }
 

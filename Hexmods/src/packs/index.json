@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "app": "0.4.0",
+  "app": "0.4.2",
   "packs": [
     {
       "id": "en",
@@ -14,11 +14,11 @@
         "@YuriRestia (GitHub PR #70, the seed of these strings)",
         "the Stronghold Protocol contributors"
       ],
-      "credits": "Game texts (data/i18n/en.json): the official EN client data (© Hypergryph / Yostar) via ArknightsAssets/ArknightsGamedata.",
+      "credits": "Game texts (data/i18n/en.json): the official EN client data (© Hypergryph / Yostar) via ArknightsAssets/ArknightsGamedata. Act3 / 规程 version English: Terra Archive (terra-archive.net), unofficial translation.",
       "lang": "en",
       "fallback": [],
       "complete": true,
-      "strings": 2540,
+      "strings": 2873,
       "files": {
         "ui": "/i18n/en.json",
         "data": "/data/i18n/en.json"
@@ -46,7 +46,7 @@
         "万",
         "億"
       ],
-      "strings": 2539,
+      "strings": 2872,
       "files": {
         "ui": "/i18n/ja.json",
         "data": "/data/i18n/ja.json"
@@ -70,7 +70,7 @@
       ],
       "complete": true,
       "machineTranslated": true,
-      "strings": 2539,
+      "strings": 2872,
       "files": {
         "ui": "/i18n/ko.json",
         "data": "/data/i18n/ko.json"
@@ -96,7 +96,7 @@
         "萬",
         "億"
       ],
-      "strings": 2539,
+      "strings": 2872,
       "files": {
         "ui": "/i18n/zh-TW.json",
         "data": "/data/i18n/zh-TW.json"

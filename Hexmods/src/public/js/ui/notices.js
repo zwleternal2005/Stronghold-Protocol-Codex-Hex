@@ -2,7 +2,7 @@
 import { useEffect, useState } from '../../vendor/hooks.module.js';
 import { html, Modal, Button } from './components.js';
 import { t } from '../../../shared/i18n.js';
-import { LargeBondShowcase } from './releaseNotes.js';
+import { ReleaseMarkdown } from './releaseNotes.js';
 
 export function NoticesButton() {
   const [notice, setNotice] = useState(null);
@@ -19,7 +19,7 @@ export function NoticesButton() {
     <button type="button" class="notice-entry tapx" data-testid="notices-open" aria-label=${t('公告')} onClick=${() => setOpen(true)}>${t('公告')}</button>
     <${Modal} open=${open} title=${notice.title || t('公告')} micro=${notice.version ? `v${notice.version}` : 'NOTICE'} onClose=${() => setOpen(false)}
       actions=${html`<${Button} variant="primary" onClick=${() => setOpen(false)}>${t('关闭')}<//>`}>
-      <article class="notice-list"><p class="notice-card__body">${notice.content}</p><${LargeBondShowcase} text=${notice.content} /></article>
+      <div class="notice-list"><${ReleaseMarkdown} text=${notice.content} /></div>
     <//>
   </span>`;
 }

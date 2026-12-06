@@ -1,29 +1,49 @@
 import { html } from './components.js';
-import { t } from '../../../shared/i18n.js';
+import { progressLabel } from '../itemProgress.js';
+import { t, N_ } from '../../../shared/i18n.js';
 
-const label = p => Number.isInteger(p?.current) && p.current >= 0 && Number.isInteger(p.total) && p.total > 0
-  ? `${p.current} / ${p.total}` : '';
+const LABELS = {
+  refresh: N_('主动刷新'), spend: N_('累计消费'),
+  income: N_('下回合追加资金'), exchange: N_('本回合交换'), discount: N_('本回合优惠'),
+  'shop-discount': N_('当前等级获得的干员'), purchase: N_('购买干员'), 'refresh-income': N_('本回合主动刷新'),
+  promotion: N_('本回合晋升精锐'), 'equipment-merge': N_('本回合装备合并'),
+};
+const CONSUMED = new Set(['exchange', 'discount', 'refresh-income', 'promotion', 'equipment-merge']);
 
-/** The same read-only progress in the effect badge, tooltip and strategy details. */
+/** One presentation for the sidebar, tooltip and strategy details; all values belong to the shown player. */
 export function strategyProgressModel(effect) {
-  const progress = label(effect?.progress);
-  if (!progress) return null;
-  const rewards = label(effect.roundProgress);
-  const full = !!rewards && effect.roundProgress.current >= effect.roundProgress.total;
-  const remaining = Number.isInteger(effect.nextRewardRefreshes) ? effect.nextRewardRefreshes
-    : Math.max(0, effect.progress.total - effect.progress.current);
-  const lines = [[t('主动刷新'), progress]];
-  if (!full) lines.push([t('距下次赠送'), t('还需 {n} 次刷新', { n: remaining })]);
+  if (!effect) return null;
+  const type = effect.progressType || 'refresh';
+  if (type === 'special-refresh') {
+    if (!Number.isInteger(effect.remaining) || effect.remaining < 0) return null;
+    const buttonText = String(effect.remaining);
+    return { badge: t('剩余 {count} 次', { count: effect.remaining }), buttonText, lines: [[t('待用特殊刷新'), buttonText]] };
+  }
+  const progress = progressLabel(effect.progress);
+  if (!progress || !LABELS[type]) return null;
+  const full = effect.progress.current >= effect.progress.total;
+  const rewards = progressLabel(effect.roundProgress);
+  const rewardsFull = !!rewards && effect.roundProgress.current >= effect.roundProgress.total;
+  let badge = progress;
+  let buttonText = progress;
+  const lines = [[t(LABELS[type]), progress]];
+  if (type === 'refresh') {
+    const remaining = Number.isInteger(effect.nextRewardRefreshes) ? effect.nextRewardRefreshes
+      : Math.max(0, effect.progress.total - effect.progress.current);
+    const next = t('还需 {n} 次刷新', { n: remaining });
+    if (!rewardsFull) lines.push([t('距下次赠送'), next]);
+    badge = next;
+    buttonText = rewardsFull ? t('已满') : String(remaining);
+  } else if (CONSUMED.has(type) && full) badge = t('本回合已用尽');
+  else if (type === 'income' && full) badge = t('本回合已满');
+  else if (type === 'shop-discount' && full) badge = t('本级已生效');
   if (rewards) lines.push([t('本回合获得'), rewards]);
-  return {
-    badge: full ? t('本回合已满') : t('还需 {n} 次刷新', { n: remaining }),
-    buttonText: full ? t('已满') : String(remaining),
-    lines,
-  };
+  if (rewardsFull) badge = t('本回合已满');
+  return { badge, buttonText, lines };
 }
 
 export function StrategyProgress({ effect }) {
   const model = strategyProgressModel(effect);
-  return model ? html`<div class="strategy-progress">${model.lines.map(([name, value]) =>
-    html`<p key=${name}>${name} <strong class="num">${value}</strong></p>`)}</div>` : null;
+  return model ? html`<div class="strategy-progress">${model.lines.map(([label, value]) =>
+    html`<p key=${label}>${label} <strong class="num">${value}</strong></p>`)}</div>` : null;
 }

@@ -11,5 +11,5 @@ export function botPickBondGroup(m, ps) {
 
 /** Covenant's drawn bonds still have members; regulation's unavailable pool and grey cores must guide its plans and draft. */
 export function botBondUnavailable(m, id) {
-  return m.gd.modeInactiveBonds.has(id) || (m.gd.regulationBondDraw && !m.bondPlayable(id));
+  return (m.inactiveBonds ?? m.gd.modeInactiveBonds).has(id) || (m.gd.regulationBondDraw && !m.bondPlayable(id));
 }

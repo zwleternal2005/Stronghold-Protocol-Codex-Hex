@@ -6,8 +6,8 @@
 //     also one that would complete a merge at once (PRTS 卫戍协议/帮助 §手牌区 "例如招募/购入等通常情况下会增加手牌的操作";
 //     GitHub #82) — and withdrawals, except one whose own summon stack frees a slot. Passive gains (merge results,
 //     grants, returned equipment) overflow into temp, and a free hand slot pulls them back in at once, right→left
-//     (_fillHandFromTemp at every recompute: "常规手牌区出现空位时自动移入"); temp blocks Ready ("直到溢出情况排除才可开始
-//     进行作战").
+//     (_fillHandFromTemp at every recompute: "常规手牌区出现空位时自动移入"); non-item overflow blocks Ready,
+//     while overflow items are discarded without income on a successful Ready transition.
 //     A temp piece is resolved (chess sold back to the pool, items destroyed, summon stacks removed — they come back at
 //     the next round start, grantTokensFor) at the deadline of the
 //     first prep in which the player could act on it (tempDue): a piece that overflowed during a prep before Ready
@@ -16,7 +16,7 @@
 //     usable (move to a free hand slot, place, equip, destroy, sell) through the NEXT prep — nothing is destroyed before
 //     the player saw it in a prep ("处于临时整备区的调度资源，在进入下一回合后会自动销毁").
 //     With config.version.rules.equipHand (规程), hand holds characters/summons only and temp[0..4] is permanent
-//     equipment storage. Hidden temp[5..] alone blocks Ready and expires; see pieces.js and docs/META.md.
+//     equipment storage. Hidden temp[5..] expires; only its non-item pieces block Ready (items are discarded on Ready).
 //   * Board: own region rows 9–12 × cols 2–10, legality from the stage legend (board.js); deploy cap 8 (+effects);
 //     tokens (placeable summons) don't use deploy slots. Board↔hand swaps are always allowed. In a boss round the
 //     legality reads the player's half of the boss field (Match.deployFieldOf → board.js field 'bossL' / 'bossR',
@@ -29,8 +29,10 @@
 //   * Merge: 3 normal copies (风丸 2) on board/hand/temp → 1 elite; equipment returns to the hand; a
 //     reward offer of 3 different free chess of tier min(level+1, 6) is queued (never one operator twice — user
 //     playtest #6 item 19; a short tier tops up from the tier below; the player's stocked 自选 of that tier joins,
-//     §30.23; pick 1, expires at prep end; an offer earned
-//     after the prep — SETTLE / Final Assault effects — is kept for the next prep). Where the elite goes (PRTS
+//     §30.23; pick 1; like every queued offer it lapses unpicked at the end of the prep in which the player could
+//     act on it — an offer earned after Ready or after the prep (onPrepEnd, SETTLE / Final Assault effects) is shown
+//     in the next prep and lapses at its end [ASSUMED]: offerDue, the official tip 「晋级的特殊奖励无法被刷新、冻结，也不会保留至下一
+//     回合」, §37.339). Where the elite goes (PRTS
 //     卫戍协议/帮助 "发送1名【精锐】状态的该干员至手牌区（若消耗已部署至作战区的干员，则发送至作战区对应位置）", user
 //     playtest #6 follow-up): when a consumed copy stood on the board, onto that copy's tile with its facing (of several,
 //     the one that deploys first — board.js mergeTile, [ASSUMED]); it replaces a deployed copy, so the deploy count
@@ -46,16 +48,18 @@
 //     deployed copy's tile — never the carrier's —, else in the hand). Official footage: the tile is empty at the next
 //     prep and the new operator waits in the 整备区 (pointed out in PR #2).
 //   * Items: equip max 2 (a 3rd replaces the equipped item the player picks — g.equip replaceUid, the oldest when
-//     absent; equipped items are otherwise locked: g.destroy refuses them),
-//     2 identical normal items (hand/temp/equipped) merge into the golden item in the hand, items are never sold
-//     (destroy for 0). consume-on-equip items resolve through the effect registry and never take a slot — on a full
+//     absent; the explicit g.destroy action sells any owned item for 1 fund),
+//     2 identical normal items (hand/temp/equipped) merge into the golden item in the hand.
+//     consume-on-equip items resolve through the effect registry and never take a slot — on a full
 //     carrier they still replace (destroy) the picked item first, leaving a free slot (PRTS 帮助, GitHub #263).
 //   * Tokens (PRTS 卫戍协议/帮助 §战斗部署, user playtest #6): placing an owner with manually deployable summons
 //     (tokens.json `placeable`: 赫默's 医疗探机 and 巫恋's 诅咒娃娃 with their S2, 凯瑟琳's 爬行号·防护单元, 海嗣 / 狼群 /
 //     流形) sends one stack (deployLimit copies — 凯瑟琳 2) to the hand, placed by hand like any piece (no deploy slot);
 //     withdrawing/selling/merging the owner removes its tokens (an elite that takes a merged copy's tile gets a fresh
 //     stack of its own, like any deployment), moving it on the board (also when a summon dragged onto
-//     it swaps it away) sends its placed summons back onto their stack ("移动干员时，其所属召唤物全部退场并重置至手牌区");
+//     it swaps it away) keeps its placed summons on legal tiles, returning those the final layout leaves illegal —
+//     outside the placement range, or on a tile the summon cannot stand on (GitHub #984: position class, water, blocked)
+//     (2026-11-12 owner-reported official QoL; the old PRTS help still describes recalling all of them);
 //     a summon stack removed from temp at a prep deadline comes back at the next round start (startRound tops every
 //     board owner's summons up to the deploy limit, "干员所属召唤物会于下一回合返还"). In battle a skill's summon takes its
 //     tile when the skill fires (sim/content/tokens.js dockSkillSummons). A summon whose text reads "只能部署在召唤者
@@ -65,7 +69,7 @@
 //     (or a promotion) leaves outside goes back onto its stack (recompute → _liftOutOfRange) [ASSUMED: kept when still
 //     inside]. A re-orientation that would leave such a summon with no stack and no free hand / temp slot is refused
 //     (HAND_FULL); elsewhere (a promotion, an owner moved with no room) it leaves the board and its stack joins
-//     the expandable temp queue — no out-of-range placement reaches the battle.
+//     the expandable temp queue — no illegal placement reaches the battle.
 //   * Facing (DESIGN §3, research 09 §1.2): every board piece has `dir` ∈ UP|RIGHT|DOWN|LEFT (server/sim/dir.js), set
 //     by g.move {…, dir} (absent ⇒ RIGHT) and kept across rounds. g.move onto the piece's OWN tile re-orients it in
 //     place; a swap keeps the occupant's dir; a piece put on the board by an effect (a merge elite taking a consumed
@@ -138,6 +142,7 @@ import { PlayerRound } from './player/round.js';
 import { PlayerViews } from './player/views.js';
 import { PlayerDiy, DiyStock } from './player/diy.js';
 import { PlayerCommands } from './player/commands.js';
+import { PlayerMorphShop } from './player/morphShop.js';
 
 export class PlayerState {
   /**
@@ -205,8 +210,21 @@ export class PlayerState {
      * loadout these are PUBLIC (a teammate sees your skin), so they travel in Match.publicView().players[]. */
     this.skins = Object.freeze({});
     if (!this.isBot && seat.skins) this.setSkins(seat.skins);
-    this.shop = { level: 1, upgradePrice: this.gd.upgradeBase(1) ?? 0, slots: [], frozen: false, freeRefreshes: 0 };
-    /** reward offers queue (merge rewards, special refreshes): { tier, source, label, slots: [{ kind, id, price, sold }] } */
+    // `specialRefreshCharges` = special refreshes armed but not rolled yet (佩佩 arms one per 2/4/6 upgrade;
+    // a garrison's charge is the separate shop.bondRefresh queue): the refresh button shows its special state
+    // for as long as either is pending, while `specialRefresh` is only the roll that spent one
+    // (C# ctrl _specToggle vs slots panel isSpecialRecruit). A 指挥 refresh does not spend the queue and does
+    // not set specialRefresh [ASSUMED] (`rollShop({ skipBondRefresh: true })`).
+    this.shop = {
+      level: 1, upgradePrice: this.gd.upgradeBase(1) ?? 0, slots: [], frozen: false, freeRefreshes: 0,
+      refreshSeq: 0, specialRefresh: false, specialRefreshCharges: 0,
+      // 幸运刷新库存与其生成的商店档位独立于其他刷新计数。
+      lucky: 0, luckyKind: null,
+    };
+    /**
+     * reward offers queue (merge rewards, special refreshes, item offers): { tier, source, label, slots: [{ kind, id,
+     * price, sold }], picks?, taken?, due } — `due` the prep whose deadline lapses it unpicked (offerDue, §37.339)
+     */
     this.offers = [];
     /** @type {Array<any>} */
     this.hand = new Array(HAND_SIZE).fill(null);
@@ -273,7 +291,7 @@ export class PlayerState {
 }
 
 // the method modules, in this order (a name defined twice is an error, never a silent override)
-for (const part of [PlayerBasics, PlayerPieces, PlayerAcquire, PlayerEconomy, PlayerPlacement, PlayerItems, PlayerPrep, PlayerRound, PlayerViews, PlayerDiy, PlayerCommands]) {
+for (const part of [PlayerBasics, PlayerPieces, PlayerAcquire, PlayerEconomy, PlayerPlacement, PlayerItems, PlayerPrep, PlayerRound, PlayerViews, PlayerDiy, PlayerCommands, PlayerMorphShop]) {
   for (const key of Reflect.ownKeys(part.prototype)) {
     if (key === 'constructor') continue;
     if (Object.prototype.hasOwnProperty.call(PlayerState.prototype, key)) throw new Error(`PlayerState.${String(key)} is defined twice`);

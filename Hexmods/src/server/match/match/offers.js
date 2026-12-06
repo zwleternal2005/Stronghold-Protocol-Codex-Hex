@@ -5,6 +5,7 @@ import { ERR } from '../../../shared/constants.js';
 import { offerAt, offersAt } from '../../../shared/plugins/offers.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
 import { OK, fail } from './common.js';
+import { giftLogView } from '../endlessGift.js';
 
 export const OFFER_CLOSED = Object.freeze(['settled', 'timeout', 'none']);
 
@@ -59,14 +60,16 @@ export class MatchOffers {
   offerViews() {
     return this.offerWin.filter(w => !w.closed).map(w => ({
       id: w.id, pluginId: w.pluginId, seq: w.seq, at: w.at, round: w.round, ...(w.hex ? { hex: true } : {}),
+      ...(w.endlessGift ? { endlessGift: true } : {}),
       deadline: w.deadline, windowSec: w.offer.windowSec, quorum: w.quorum,
       waiting: this._offerWaiting(w).length, players: this._offerParticipants(w).length,
       seats: this._offerParticipants(w).map(ps => ({
         playerId: ps.playerId, picked: w.picks.has(ps.playerId),
+        ...(w.endlessGift ? { giftLog: giftLogView(ps) } : {}),
         slots: w.options.get(ps.playerId).map((c, idx) => ({
           idx, id: c.id, name: c.name, desc: w.hex ? c.effect : c.desc, icon: c.icon,
           ...(w.hex ? { rarity: c.rarity, custom: !!c.custom } : {}),
-          available: w.hex ? !c.unavailable && this.hexPickAvailable(ps, c) : this._offerAvailable(ps, c),
+          available: w.endlessGift ? true : w.hex ? !c.unavailable && this.hexPickAvailable(ps, c) : this._offerAvailable(ps, c),
           remaining: Math.max(0, (w.refresh?.perSlot || 0) - w.refreshUsed.get(ps.playerId)[idx]),
         })),
       })),
@@ -129,6 +132,7 @@ export class MatchOffers {
   }
 
   _offerApply(ps, w, idx) {
+    if (w.endlessGift) return this.endlessGiftPick(ps, w, idx);
     if (w.hex) return this.applyHex(ps, w, idx);
     const card = w.options.get(ps.playerId)[idx];
     if (!this._offerAvailable(ps, card)) return false;
@@ -191,6 +195,12 @@ export class MatchOffers {
     this.cancel(this._offerTimers.get(w));
     this._offerTimers.delete(w);
     this.markPublic();
+    // 恩赐 / 恩赐海克斯：关闭后继续流程（超时与自动托管同样触发；只调一次）
+    if (typeof w.onClosed === 'function') {
+      const done = w.onClosed;
+      w.onClosed = null;
+      try { done(w); } catch (e) { this.reportError('offer onClosed', e); }
+    }
   }
 
   /** Autoplay and departed seats cannot leave a window stalled. */

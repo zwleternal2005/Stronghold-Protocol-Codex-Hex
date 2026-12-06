@@ -4,11 +4,11 @@
 // the player state).
 
 import { itemProgress } from '../itemProgress.js';
-import { hexDeepSeaState } from '../hexEffects.js';
+import { hexDeepSeaState, luckyRefreshStatus } from '../hexEffects.js';
 import { itemShowTags, garrisonShowTags } from '../showTags.js';
 import { PHASE } from '../../../shared/constants.js';
 import { boardOrder, pieceDir } from '../board.js';
-import { bondList, offBondCounts } from '../bondsMeta.js';
+import { bondList, hexLitBonds, offBondCounts } from '../bondsMeta.js';
 import { bountyText, bountyCard } from '../choices.js';
 import { bandProgressView } from '../bandProgress.js';
 import { commandBondOverrides, commandView, commandDraftView } from '../bandCommands.js';
@@ -109,9 +109,11 @@ export class PlayerViews {
   }
 
   privateView() {
-    const slots = this.shop.slots.map((s) => (s ? { kind: s.kind, id: s.id, price: this.priceOf(s), basePrice: s.basePrice, sold: !!s.sold, frozen: !!s.frozen } : null));
+    const slots = this.shop.slots.map((s) => (s ? { kind: s.kind, id: s.id, price: this.priceOf(s), basePrice: s.basePrice, sold: !!s.sold, frozen: !!s.frozen, ...(s.strikePrice ? { strikePrice: s.strikePrice } : {}), ...(s.luckyElite ? { luckyElite: true } : {}) } : null));
     const offer = this.offers[0] || null;
     const free = this.shop.freeRefreshes > 0;
+    // 幸运刷新：库存 + 幸运儿 本休整阶段剩余的强制次数（刷新按钮的四叶草角标）
+    const lucky = luckyRefreshStatus(this, this.m.round);
     const board = [];
     for (const { r, c, piece } of boardOrder(this.board)) board.push(this.pieceView(piece, [r, c]));
     // a boss round's prep: the partner's board on its half of the boss field (Match.bossMateView, item 51)
@@ -127,7 +129,7 @@ export class PlayerViews {
       bandId: this.bandId,
       ...(this.command ? { command: commandView(this), commandDraft: commandDraftView(this) } : {}),
       ready: this.ready,
-      canReady: this.alive && this.tempEmpty && !this.personalChoice && !this.commandDrafts.length && this.m.phase === PHASE.PREP,
+      canReady: this.alive && !this.tempBlocksReady && !this.personalChoice && !this.commandDrafts.length && this.m.phase === PHASE.PREP,
       personalChoice: this.personalChoice ? {
         id: this.personalChoice.id,
         round: this.personalChoice.round,
@@ -138,13 +140,27 @@ export class PlayerViews {
         level: this.shop.level,
         maxLevel: this.gd.maxShopLevel,
         upgradePrice: this.shop.level >= this.gd.maxShopLevel ? 0 : this.shop.upgradePrice,
-        refreshPrice: free ? 0 : this.gd.refreshPrice,
+        refreshPrice: free || lucky.charges > 0 ? 0 : this.refreshPriceOf(),
         freeRefreshes: this.shop.freeRefreshes,
+        // 幸运刷新库存（独立计数）与幸运儿的强制次数；luckyKind 用于特殊商店的乱码表现
+        lucky: lucky.charges,
+        luckyForced: lucky.forced,
+        luckyKind: this.shop.luckyKind || null,
         frozen: this.shop.frozen,
+        refreshSeq: Number(this.shop.refreshSeq) || 0,
+        specialRefresh: !!this.shop.specialRefresh,
+        // A charge that is waiting for its roll, from either source: 佩佩's armed count (one per 2/4/6 upgrade,
+        // specialRefreshCharges), or a garrison's queued bondRefresh. Boolean in the view: the button shows
+        // its special state while AT LEAST one charge is pending. A 指挥 refresh does not spend bondRefresh and
+        // does not set specialRefresh [ASSUMED], so a queued charge stays armed and the row stays ordinary.
+        specialRefreshArmed: (Number(this.shop.specialRefreshCharges) || 0) > 0
+          || (Array.isArray(this.shop.bondRefresh) && this.shop.bondRefresh.length > 0),
         // 额外上阵栏位：单价、整局累计上限、已购数量（g.buySlot）
         deploySlotPrice: this.gd.deploySlotPrice,
         deploySlotMax: this.gd.deploySlotMax,
         deploySlotBought: this.deploySlotBought || 0,
+        // 转职商店：按盟约分组的、能借给变形同构体的装备，以及本体售价（g.morphBody / g.morphBuy）
+        morph: this.morphShopView(),
         layout: { ...(this.shop.layout || this.gd.shopSlots(this.shop.level)) },
         slots,
         // `source` 'merge' = the promotion reward (晋升奖励); any other offer (a strategy, an item, a 特质) carries the
@@ -153,14 +169,20 @@ export class PlayerViews {
       },
       hand: this.hand.map((p) => (p ? this.pieceView(p) : null)),
       temp: (this.equipHand ? this.temp.slice(0, this.gd.tempSize) : this.temp).map((p) => (p ? this.pieceView(p) : null)),
-      ...(this.equipHand ? { stashCount: this.tempPieces().length } : {}),
+      ...(this.equipHand ? { stashCount: this.tempPieces().length, stashItemCount: this.tempPieces().filter((p) => p.kind === 'item').length } : {}),
       board,
+      // 「同盟盟约速查」浮窗（PR #922 批注）：自己的场上干员，供该浮窗使用。刻意按观众裁剪——m.public 是一条面向
+      // 所有座位与观战席的广播，放 boardOps 会绕过 g.watch。队友的干员通过屏上的侦察 / 战场视图，或通过 peek
+      // （g.peek / m.peek）到达客户端。
+      boardOps: typeof this.m._boardOps === 'function' ? this.m._boardOps(this) : [],
       // The stage's 外勤医疗 reserve medic is present during prep, but is not a draggable board piece.
       prepMapChars: this.m.prepMapChars(this),
       deployCap: this.deployCap,
       deployCount: this.deployCount,
       // + the mode-off bonds it has members of (`off: true`, the strip's grey 本局禁用 discs — bondsMeta.offBondCounts)
-      bonds: bondList(this.gd, this.bondsView(), { full: true, off: offBondCounts(this.gd, this), effectOverrides: commandBondOverrides(this) }),
+      bonds: bondList(this.gd, this.bondsView(), { full: true, tempLayers: this.tempLayers, off: offBondCounts(this.gd, this), effectOverrides: commandBondOverrides(this) }),
+      // 0.1.7：被海克斯点亮（强制激活/解锁）的盟约——客户端不再把它们当作「本局禁用」灰盘。
+      ...([...hexLitBonds(this).all].length ? { hexLitBonds: [...hexLitBonds(this).all].sort() } : {}),
       effects: this.effectsView(),
       hexPicks: (this.hexPicks || []).map(p => ({ ...p })),
       nextEnemies: this.m.nextEnemiesFor(this),

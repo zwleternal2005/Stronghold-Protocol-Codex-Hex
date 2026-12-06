@@ -68,6 +68,21 @@ export function mergeTarget(priv, chessId, getChess = () => null) {
   return { row: board[0].row, col: board[0].col, dir: board[0].dir || 'RIGHT' };
 }
 
+/**
+ * The shop card's 可晋升 tooltip, or null when the card completes no merge: where the elite will land (the tile's
+ * position when a board copy exists, else the hand). Lives here rather than in shopBar.js so the canvas card-mark
+ * model (ui/shop/marks.js) reads it without pulling the DOM shop's component graph in.
+ * @param {any} priv
+ * @param {string} chessId
+ * @param {(id:string)=>any} [getChess]
+ * @returns {string|null}
+ */
+export function mergeHint(priv, chessId, getChess = () => null) {
+  const prog = mergeProgress(priv, chessId, getChess);
+  if (!(prog.copies > 0 && prog.copies + 1 >= prog.need)) return null;
+  return mergeTarget(priv, chessId, getChess) ? t('精锐干员将出现在作战区原位置') : t('精锐干员将进入整备区');
+}
+
 /** Whether every hand slot is taken (the server refuses every purchase / reward pick then: HAND_FULL, GitHub #82). */
 export function handFull(priv, kind = 'chess', config = null) {
   if (kind === 'item' && config?.version?.rules?.equipHand === true) {
@@ -147,9 +162,14 @@ export function shopBlockReason(kind, { priv, editable, slot, config = null } = 
   if (kind === 'ready') {
     if (priv.commandDraft) return t('请先完成指令选择');
     if (priv.personalChoice) return t('请先完成教鞭选择');
-    return priv.canReady === false ? (config?.version?.rules?.equipHand === true
-      ? t('暂存 {count} 个单位：{rule}', { count: priv.stashCount || 0, rule: t('有空位时自动移入；休整期结束时仍在暂存的单位将被销毁') })
-      : t('临时整备区不为空，请先处理溢出的资源')) : null;
+    if (priv.canReady === true) return null;
+    const equipHand = config?.version?.rules?.equipHand === true;
+    const temp = (Array.isArray(priv.temp) ? priv.temp : []).filter((p) => p && typeof p === 'object');
+    const count = equipHand ? Math.max(0, (priv.stashCount || 0) - (priv.stashItemCount || 0)) : temp.filter((p) => p.kind !== 'item').length;
+    if (count > 0) return equipHand
+      ? t('暂存 {count} 个非装备单位：{rule}', { count, rule: t('请先处理后再准备；有空位时自动移入；休整期结束时仍在暂存的单位将被销毁') })
+      : t('临时整备区还有 {count} 个非装备单位，请先处理后再准备', { count });
+    return priv.canReady === false ? t('当前无法准备就绪') : null;
   }
   if (!editable) {
     if (kind === 'reward') return t('当前无法选择');
@@ -157,14 +177,16 @@ export function shopBlockReason(kind, { priv, editable, slot, config = null } = 
   }
   const funds = Number(priv.funds) || 0;
   const shop = priv.shop || {};
+  // 老实赚钱很枯燥吧：买干员/装备、刷新可透支到 -30（升级调度中心仍被禁止）
+  const debt = (Array.isArray(priv.hexPicks) ? priv.hexPicks : []).some((p) => p && p.name === '老实赚钱很枯燥吧');
   if (kind === 'buy' || kind === 'reward') {
     if (!isObj(slot) || slot.sold) return kind === 'reward' ? t('已选择') : t('已售出');
-    if ((Number(slot.price) || 0) > funds) return t('资金不足');
+    if (!debt && (Number(slot.price) || 0) > funds) return t('资金不足');
     // a full hand refuses every purchase / pick, a merge-completing one too (PRTS 卫戍协议/帮助 §手牌区, GitHub #82)
     if (handFull(priv, slot.kind, config)) return slot.kind === 'item' && config?.version?.rules?.equipHand === true ? t('装备区已满') : t('整备区已满');
     return null;
   }
-  if (kind === 'refresh') return (Number(shop.refreshPrice) || 0) > funds ? t('资金不足') : null;
+  if (kind === 'refresh') return !debt && (Number(shop.refreshPrice) || 0) > funds ? t('资金不足') : null;
   if (kind === 'levelUp') {
     if ((Number(shop.level) || 1) >= (Number(shop.maxLevel) || 6)) return t('调度中心已达最高等级');
     return (Number(shop.upgradePrice) || 0) > funds ? t('资金不足') : null;
@@ -177,14 +199,15 @@ export function shopBlockReason(kind, { priv, editable, slot, config = null } = 
  * them (PRTS 卫戍协议/帮助 「本回合的剩余资金将清零」; the server still does: PlayerState.endPrep). act2autochess constData
  * `noMoneyTipsBand` — data/config.json economy.leftoverFundsKeptByBands, ["band_cannot"] — names the strategies whose
  * funds carry over and that get no such tip (坎诺特 利滚利). No prompt for an un-ready, with 0 funds, when already ready
- * or out, or under AI 托管 (the server plays the seat). The dialog's wording is the remake's own [ASSUMED]: neither the
- * tables nor PRTS hold the official one.
+ * or out, or under AI 托管 (the server plays the seat). `keepFunds` (房间全局设置 `classicAutoChess` 经典自走棋模式) also
+ * suppresses it: endPrep keeps the funds then (server/match/player/round.js), so 「清零」 would be a lie. The dialog's
+ * wording is the remake's own [ASSUMED]: neither the tables nor PRTS hold the official one.
  * @param {any} priv m.private
- * @param {{ ready?: boolean, keptBands?: string[]|null, autoplay?: boolean }} [opts] `ready`: the state asked for
+ * @param {{ ready?: boolean, keptBands?: string[]|null, autoplay?: boolean, keepFunds?: boolean }} [opts] `ready`: the state asked for
  * @returns {{ title: string, text: string, okText: string, cancelText: string, micro: string } | null}
  */
-export function readyFundsPrompt(priv, { ready = true, keptBands = null, autoplay = false } = {}) {
-  if (!ready || autoplay || !isObj(priv) || priv.alive === false || priv.ready) return null;
+export function readyFundsPrompt(priv, { ready = true, keptBands = null, autoplay = false, keepFunds = false } = {}) {
+  if (!ready || autoplay || keepFunds || !isObj(priv) || priv.alive === false || priv.ready) return null;
   const funds = Math.trunc(Number(priv.funds) || 0);
   if (!(funds > 0)) return null;
   const kept = Array.isArray(keptBands) ? keptBands : ['band_cannot'];
@@ -213,21 +236,35 @@ export function readyCommandPrompt(priv, { ready = true, autoplay = false } = {}
   return { text: t('本回合的指令还可以使用：拖动右侧的指令到高亮目标。') };
 }
 
+/** Confirm the equipment overflow the Hex mod clears on a successful Ready action.
+ * Permanent equipment slots and carried items are outside the overflow.
+ * @param {any} priv
+ * @param {{ config?: any, ready?: boolean }} [opts]
+ * @returns {{ text: string } | null}
+ */
+export function readyOverflowPrompt(priv, { config = null, ready = true } = {}) {
+  if (!ready || !isObj(priv) || priv.alive === false || priv.ready || config?.version?.family !== 'regulation') return null;
+  const count = config.version.rules?.equipHand === true ? priv.stashItemCount : (priv.temp || []).filter(p => p?.kind === 'item').length;
+  if (!(count > 0)) return null;
+  return { text: t('准备就绪时将销毁溢出装备，不获得资金（{count} 件）', { count }) };
+}
+
 /**
- * One 准备 dialog for both reasons (funds left, a usable command): their sentences in one box, the 「本局不再提醒」 box
- * when the command is one of them. null when neither applies.
+ * One Ready dialog combines overflow, funds and a usable command. Only the command reminder can be muted.
  * @param {ReturnType<typeof readyFundsPrompt>} funds
  * @param {ReturnType<typeof readyCommandPrompt>} command
- * @returns {{ title: string, micro: string, okText: string, cancelText: string, lines: string[], mutable: boolean } | null}
+ * @param {ReturnType<typeof readyOverflowPrompt>} [overflow]
+ * @returns {{ title: string, micro: string, okText: string, cancelText: string, lines: string[], mutable: boolean, danger?: boolean } | null}
  */
-export function readyPrompt(funds, command) {
-  if (!funds && !command) return null;
+export function readyPrompt(funds, command, overflow = null) {
+  if (!funds && !command && !overflow) return null;
   // the command's sentence first: the funds sentence ends with the question
-  const lines = [...(command ? [command.text] : []), funds ? funds.text : t('确定准备就绪吗？')];
+  const lines = [...(overflow ? [overflow.text] : []), ...(command ? [command.text] : []), funds ? funds.text : t('确定准备就绪吗？')];
   return {
-    title: funds && command ? t('准备就绪前') : funds ? funds.title : t('指令未使用'),
-    micro: funds && command ? 'BEFORE READY' : funds ? funds.micro : 'COMMAND READY',
+    title: overflow || (funds && command) ? t('准备就绪前') : funds ? funds.title : t('指令未使用'),
+    micro: overflow || (funds && command) ? 'BEFORE READY' : funds ? funds.micro : 'COMMAND READY',
     okText: t('准备就绪'), cancelText: t('继续整备'), lines, mutable: !!command,
+    ...(overflow ? { danger: true } : {}),
   };
 }
 

@@ -3,7 +3,7 @@
 import { useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
 import { HEX_CATALOG } from '../../../shared/hexCatalog.js';
-import { HexIcon, HexPresentationBadge, hexIsMythic } from './hexIcon.js';
+import { HexIcon, HexPresentationBadge, hexIsMythic, hexPresentationClass, hexEffectText, HexBalanceWrap } from './hexIcon.js';
 import { t } from '../../../shared/i18n.js';
 
 const GROUPS = [['银', 'SILVER'], ['金', 'GOLD'], ['彩', 'PRISMATIC']];
@@ -56,7 +56,7 @@ export function PersonalHexPicker({ rounds = [], picks = {}, selectable = new Se
               const roundsFor = badgeOf(entry.name);
               const usable = !selectable.size || selectable.has(entry.name);
               return html`<button type="button" key=${entry.name}
-                class=${`hexpick__card hex-r-${rarity} ${entry.presentation === 'mythic' ? 'hex-mythic' : ''} ${roundsFor.length ? 'is-picked' : ''} ${usable ? '' : 'is-locked'}`}
+                class=${`hexpick__card hex-r-${rarity}${hexPresentationClass(entry.name)} ${roundsFor.length ? 'is-picked' : ''} ${usable ? '' : 'is-locked'}`}
                 disabled=${disabled || !usable}
                 aria-pressed=${roundsFor.length > 0}
                 title=${usable ? entry.effect : t('（暂不可自选）')}
@@ -66,7 +66,7 @@ export function PersonalHexPicker({ rounds = [], picks = {}, selectable = new Se
                   ${roundsFor.length ? html`<span class="hexpick__badges">${roundsFor.map(r => html`<i key=${r}>R${r}</i>`)}</span>` : null}
                   <b class="hexpick__name">${entry.name}</b>
                   <${HexPresentationBadge} name=${entry.name} />
-                  <span class="hexpick__text">${entry.effect}</span>
+                  <span class="hexpick__text"><${HexBalanceWrap} name=${entry.name}>${hexEffectText(entry.effect)}<//></span>
                   ${entry.bond ? html`<small class="hexpick__bond">${entry.bond}</small>` : null}
                 </span>
               </button>`;

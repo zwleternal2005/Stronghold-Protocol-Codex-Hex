@@ -85,7 +85,8 @@ export class MatchClientCombat {
   _authorityFor(f, exclude = null) {
     // Layer-producing normal fields require the complete server simulation: the client may omit a temporary gain.
     if ((f.kind === 'normal' && f.spec?.players?.some(p => p.hexDeepSeaEnabled === true || p.hexPicks?.includes('深海倾灭')))
-      || (f.kind === 'normal' && f.spec?.flags?.layerGainsEnabled !== false)
+      // 0.1.7：boss / hidden 也产层，交给服务端权威模拟（客户端结果不允许漏算临时层）
+      || (['normal', 'boss', 'hidden'].includes(f.kind) && f.spec?.flags?.layerGainsEnabled !== false)
       || (f.spec?.flags?.layerGainsEnabled !== false && f.spec?.flags?.bondLayerUncap === true)
       || requiresTraitLayerAuthority(f.spec, this.gd)) return null;
     let best = null;
@@ -98,11 +99,16 @@ export class MatchClientCombat {
     return best ? best.playerId : null;
   }
 
-  /** b.start of a field for one recipient (`watch`: not a player of the field). */
+  /**
+   * b.start of a field for one recipient (`watch`: not a player of the field). Whoever is not one of the field's players
+   * — a spectator seat, an eliminated player, a living teammate watching from another field (PR #971) — gets the spec
+   * without the players' funds (_spectatorSpec); everything a battle reads stays, so the replica plays the same battle.
+   */
   _startMsg(f, pid, { watch = false } = {}) {
+    const outsider = this.spectators.has(pid) || !(Array.isArray(f.players) && f.players.includes(pid));
     return {
       t: 'b.start', battleId: f.battleId, fieldId: f.fieldId, kind: f.kind,
-      spec: this.spectators.has(pid) ? this._spectatorSpec(f) : f.spec,
+      spec: outsider ? this._spectatorSpec(f) : f.spec,
       authoritative: !!(!f.done && !f.verifyJob && f.mode === 'client' && f.authority === pid && !watch),
       startAt: f.startAt, serverNow: this.sched.now(), elapsed: Math.round(this._fieldElapsed(f) * 1000) / 1000,
       speed: this.gameSpeed, watch: !!watch, done: !!f.done,

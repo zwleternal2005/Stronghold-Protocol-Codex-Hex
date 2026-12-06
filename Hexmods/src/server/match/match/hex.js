@@ -1,5 +1,6 @@
 import { HEX_CATALOG, hexBondCardBlocked } from '../../../shared/hexCatalog.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
+import { hexSeasonRewardsAvailable } from '../hexEffects.js';
 
 const rarityKeys = { '银': 'silver', '金': 'gold', '彩': 'prismatic' };
 const cards = HEX_CATALOG.map((card, i) => ({ ...card, id: `hex_${i}` }));
@@ -29,7 +30,7 @@ export class MatchHex {
       const options = [];
       if (selection && !custom) {
         this.reportError('hex', new Error(`海克斯自选不存在: ${ps.playerId} ${selection}`));
-      } else if (custom) {
+      } else if (custom && hexSeasonRewardsAvailable(ps.gd, custom.name)) {
         const unavailable = !this.hexPickAvailable(ps, custom);
         if (unavailable) this.reportError('hex', new Error(`海克斯自选不可用: ${ps.playerId} ${selection}`));
         options.push({ ...custom, custom: true, unavailable });
@@ -65,14 +66,13 @@ export class MatchHex {
   drawHex(w, ps) {
     const seen = w.seen.get(ps.playerId);
     const owned = ps.hexPicks || [];
-    const disabled = new Set([...this.disabledBonds, ...this.staticInactiveBonds].map(id => this.gd.bond(id)?.name || id));
     const ownedCards = owned.map(x => cards.find(c => c.id === x.id || c.name === x.name)).filter(Boolean);
     const reinforcementPicked = ownedCards.some(c => c.tags?.includes('盟约') && c.tags?.includes('增援'));
     const offerIndex = this.globalSettings.hexRounds.filter(r => r <= w.round).length;
     const eligible = cards.filter(c => this.opts.hexEffectAvailable(this, ps, c)
       && (repeatable.has(c.name) || !seen.has(c.id) && !ownedCards.includes(c))
       && !(c.natural?.maxRound && w.round > c.natural.maxRound)
-      && !hexBondCardBlocked(c, offerIndex, disabled)
+      && !hexBondCardBlocked(c, offerIndex)
       && !(reinforcementPicked && c.tags?.includes('盟约') && c.tags?.includes('增援'))
       && !c.incompatibleWith?.some(name => ownedCards.some(x => x.name === name))
       && !ownedCards.some(x => x.incompatibleWith?.includes(c.name)));

@@ -10,7 +10,7 @@
 //
 // Also here: which drops enter the direction step, which range grid previews, and the underframe (selection diamond)
 // actions of a tapped piece — 撤退 / 出售 +N on a board operator, 撤退 on a board summon, 出售 +N on a bench operator,
-// 销毁 on items and Arts (research 09 §5 / §6.5).
+// 出售 +1 on any item, including equipped items (research 09 §5 / §6.5).
 
 import { GEO } from '../../../shared/constants.js';
 import { attackRangeGrid } from '../../../shared/loadoutRecord.js';
@@ -196,25 +196,20 @@ export function facingIntent(piece, target, dir) {
 }
 
 /**
- * Whether 销毁 may be offered for item `uid`: a loose item in the hand or the temp slots. Items equipped on an operator
- * (a piece's `items`, or an entry some other index marks `equipped`) are locked — g.destroy would be refused.
+ * Whether an item can be sold through the former 销毁 action. All owned item pieces, including equipped items, are
+ * eligible; the server handles the sale and preserves its phase / permission gate.
  * @param {{ pieces: Map<number, any> }} ctx placementContext / indexPieces view
  * @param {number} uid
  */
 export function itemDestroyable(ctx, uid) {
   const e = ctx?.pieces?.get(uid);
-  if (!e || e.piece?.kind !== 'item' || e.equipped) return false;
-  if (e.area !== 'hand' && e.area !== 'temp') return false;
-  for (const o of ctx.pieces.values()) {
-    if (o.piece?.kind === 'chess' && Array.isArray(o.piece.items) && o.piece.items.some((it) => it && it.uid === uid)) return false;
-  }
-  return true;
+  return !!e && e.piece?.kind === 'item';
 }
 
 /**
  * Underframe (selection diamond) of a tapped own piece (research 09 §1.2 / §5): the buttons it offers.
  *   board operator → 撤退 (to the bench) + 出售 +N · board summon → 撤退 · bench / temp operator → 出售 +N ·
- *   item or Art (bench / temp) → 销毁 · bench summon → nothing.
+ *   any item piece (including equipped) → 出售 +1 · bench summon → nothing.
  * @param {{ pieces: Map<number, any>, getChess?: (id:string)=>any }} ctx
  * @returns {{ retreat: boolean, sell: number|null, destroy: boolean } | null} sell = the price shown ("+N")
  */
@@ -223,9 +218,8 @@ export function underframeActions(ctx, uid) {
   if (!e) return null;
   const p = e.piece;
   const onBoard = e.area === 'board';
-  // only a loose item (bench / temp) can be destroyed: an equipped one is locked (the server refuses g.destroy —
-  // research 04 §2; replacing it is the equip-replace dialog's job, g.equip replaceUid)
-  if (p.kind === 'item') return itemDestroyable(ctx, uid) ? { retreat: false, sell: null, destroy: true } : null;
+  // The legacy destroy control sells every item piece for 1 fund, including equipped items.
+  if (p.kind === 'item') return itemDestroyable(ctx, uid) ? { retreat: false, sell: 1, destroy: true } : null;
   if (p.kind === 'token') return onBoard ? { retreat: true, sell: null, destroy: false } : null;
   if (p.kind !== 'chess') return null;
   const override = Number.isFinite(p.sellPrice) ? p.sellPrice : ctx.getChess?.(p.id)?.sellPrice;

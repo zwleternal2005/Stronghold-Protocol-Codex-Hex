@@ -34,24 +34,55 @@ test('再就业回执立即给 1 资金并登记每回合一次的出售刷新',
   match.dispose();
 });
 
-test('花到上头与花到上头++ 每休整期发放资源、拦截出售资金且互斥', () => {
+test('金色花到上头每休整期发3资金1刷新、不发寻呼，拦截出售资金且与彩色互斥', () => {
   const { match, ps } = fixture();
-  assert.equal(hexBlocksSellFunds(ps), false);
-  const funds = ps.funds;
-  const refreshes = ps.shop.freeRefreshes;
-  ps.hexPicks = [{ id: 'x', name: '花到上头', rarity: '金', round: 1 }];
-  assert.equal(applyHexEffect(match, ps, card('花到上头')).status, 'applied');
-  assert.equal(ps.funds, funds + 5);
+  try {
+    assert.equal(hexBlocksSellFunds(ps), false);
+    const funds = ps.funds;
+    const refreshes = ps.shop.freeRefreshes;
+    const acquiredItems = [];
+    const acquireItem = ps.acquireItem.bind(ps);
+    ps.acquireItem = (id, opts) => { acquiredItems.push(id); return acquireItem(id, opts); };
+    const c = card('花到上头');
+    assert.equal(c.rarity, '金');
+    assert.equal(match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [c]]]) }, 0), true);
+    assert.equal(ps.funds, funds + 3);
+    assert.equal(ps.shop.freeRefreshes, refreshes + 1);
+    assert.equal(hexBlocksSellFunds(ps), true);
+    assert.deepEqual(acquiredItems, []);
+    // 同一回合不重复发放，新回合仍只发3资金1刷新且不发物品。
+    advanceHexEffects(match, ps, 'prepStart');
+    assert.equal(ps.funds, funds + 3);
+    assert.equal(ps.shop.freeRefreshes, refreshes + 1);
+    match.round = 2;
+    const result = advanceHexEffects(match, ps, 'prepStart').find(r => r.name === '花到上头');
+    assert.equal(result.funds, 3);
+    assert.equal(result.refreshes, 1);
+    assert.equal(result.pagers, 0);
+    assert.equal(ps.funds, funds + 6);
+    assert.equal(ps.shop.freeRefreshes, refreshes + 2);
+    assert.deepEqual(acquiredItems, []);
+    assert.deepEqual(card('花到上头').incompatibleWith, ['花到上头++']);
+    assert.deepEqual(card('花到上头++').incompatibleWith, ['花到上头']);
+  } finally { match.dispose(); }
+});
+
+test('花到上头++ 削弱：只发 8 资金与 2 次免费刷新，不再发寻呼模块', () => {
+  const { match, ps } = fixture();
+  const funds = ps.funds, refreshes = ps.shop.freeRefreshes;
+  const pagers = () => (ps.hand || []).filter(p => p && p.id === 'chess_item_4_01_e_a').length
+    + (ps.temp || []).filter(p => p && p.id === 'chess_item_4_01_e_a').length;
+  const before = pagers();
+  ps.hexPicks = [{ id: 'y', name: '花到上头++', rarity: '彩', round: 1 }];
+  assert.equal(applyHexEffect(match, ps, card('花到上头++')).status, 'applied');
+  assert.equal(ps.funds, funds + 8);
   assert.equal(ps.shop.freeRefreshes, refreshes + 2);
-  assert.equal(hexBlocksSellFunds(ps), true);
-  // 同一回合不重复发放，新回合再发一次
-  advanceHexEffects(match, ps, 'prepStart');
-  assert.equal(ps.funds, funds + 5);
+  assert.equal(pagers(), before);
+  // 同一回合不重复发放；下一回合再发一次，仍然没有寻呼模块
   match.round = 2;
-  advanceHexEffects(match, ps, 'prepStart');
-  assert.equal(ps.funds, funds + 10);
-  assert.deepEqual(card('花到上头').incompatibleWith, ['花到上头++']);
-  assert.deepEqual(card('花到上头++').incompatibleWith, ['花到上头']);
+  const res = advanceHexEffects(match, ps, 'prepStart').find(r => r.name === '花到上头++');
+  assert.equal(res?.pagers || 0, 0);
+  assert.equal(ps.funds, funds + 16);
   match.dispose();
 });
 
@@ -72,20 +103,56 @@ test('超前投资清零当前资金并两回合后按 3 倍返还', () => {
   match.dispose();
 });
 
-test('越级调度免费升一级；满级改为资金与刷新', () => {
+test('越级调度免费升一级；满级改为资金与幸运刷新（0.1.7 增强）', () => {
   const { match, ps } = fixture();
   const level = ps.shop.level;
   const refreshes = ps.shop.freeRefreshes;
+  const lucky = Number(ps.shop.lucky) || 0;
   assert.equal(applyHexEffect(match, ps, card('越级调度')).status, 'applied');
   assert.equal(ps.shop.level, level + 1);
-  assert.equal(ps.shop.freeRefreshes, refreshes + 3);
+  // 免费刷新全部改成免费幸运刷新，不再给普通免费刷新
+  assert.equal(ps.shop.freeRefreshes, refreshes);
+  assert.equal(Number(ps.shop.lucky) || 0, lucky + 3);
   ps.shop.level = ps.gd.maxShopLevel;
   const funds = ps.funds;
   const r2 = ps.shop.freeRefreshes;
+  const l2 = Number(ps.shop.lucky) || 0;
   assert.equal(applyHexEffect(match, ps, card('越级调度')).status, 'applied');
   assert.equal(ps.funds, funds + 15);
-  assert.equal(ps.shop.freeRefreshes, r2 + 5);
+  assert.equal(ps.shop.freeRefreshes, r2);
+  assert.equal(Number(ps.shop.lucky) || 0, l2 + 5);
   match.dispose();
+});
+
+test('第四艺术立即获得 4 名 4 阶干员，血多不疼改为 30 点生命', () => {
+  const { match, ps } = fixture();
+  ps.shop.level = 6;
+  ps.hexPicks = [{ name: '第四艺术' }];
+  const before = ps.round.gainedChess;
+  const res = applyHexEffect(match, ps, card('第四艺术'));
+  assert.equal(res.status, 'applied');
+  assert.equal(res.granted.length, 4);
+  assert.equal(ps.round.gainedChess, before + 4);
+  for (const id of res.granted) assert.equal(ps.gd.chess(id).tier, 4);
+  match.dispose();
+
+  const { match: m2, ps: p2 } = fixture();
+  const lp = p2.lp;
+  assert.equal(applyHexEffect(m2, p2, card('血多不疼')).status, 'applied');
+  assert.equal(p2.lp, lp + 30);
+  m2.dispose();
+});
+
+test('幸运儿！/ 内部推荐 / 定向寻访 / 清仓大促销 选到即得 4 资金', () => {
+  for (const name of ['幸运儿！', '内部推荐', '定向寻访', '清仓大促销']) {
+    const { match, ps } = fixture();
+    const before = ps.funds;
+    ps.hexPicks = [{ name }];
+    const res = applyHexEffect(match, ps, card(name));
+    assert.notEqual(res.status, 'unimplemented', name);
+    assert.equal(ps.funds, before + 4, name);
+    match.dispose();
+  }
 });
 
 test('偏科补课给最低层已激活盟约 +8 层，重锤回响按 25 层里程碑给资金', () => {
@@ -169,7 +236,7 @@ test('海克斯装备集成需要至少两件装备', () => {
   assert.equal(h.b.errorCount, 0);
 });
 
-test('少而精在干员不超过 5 名时给 80% 攻击生命与 20 攻速', () => {
+test('少而精在干员不超过 5 名时给 80% 攻击生命、20 攻速与 +2 阻挡', () => {
   const h = fight(['少而精'], [
     { uid: 1, chessId: 'bare', row: 9, col: 3 },
     { uid: 2, chessId: 'bare', row: 9, col: 6 },
@@ -179,6 +246,7 @@ test('少而精在干员不超过 5 名时给 80% 攻击生命与 20 攻速', ()
     close(u.s.atk / u.base.atk, 1.80);
     close(u.s.maxHp / u.base.maxHp, 1.80);
     close(u.s.aspd, 120);
+    assert.equal(u.s.blockCnt, (u.base.blockCnt || 1) + 2);
   }
   close(other.s.atk / other.base.atk, 1);
   assert.equal(h.b.errorCount, 0);
@@ -523,21 +591,18 @@ for (const kind of ['unite', 'boss', 'hidden']) {
   });
 }
 
-// ── 盟约卡规则锁死 ──────────────────────────────────────────────────────
-test('盟约卡只第 1 次发放出现，且绑定盟约被禁用时不出现', () => {
+// ── 盟约卡发放规则（0.1.7：不再随盟约禁用消失）─────────────────────────────
+test('盟约卡只在第 1 次发放出现，但不会因绑定盟约被禁用而消失', () => {
   const yan = card('引火成书'), victoria = card('重锤回响'), general = card('偏科补课');
-  assert.equal(hexBondCardBlocked(yan, 1, new Set()), false);
-  assert.equal(hexBondCardBlocked(yan, 2, new Set()), true);
-  assert.equal(hexBondCardBlocked(yan, 1, new Set(['炎'])), true);
-  assert.equal(hexBondCardBlocked(victoria, 1, new Set()), false);
-  assert.equal(hexBondCardBlocked(victoria, 3, new Set()), true);
-  assert.equal(hexBondCardBlocked(victoria, 1, new Set(['维多利亚'])), true);
-  // 通用盟约卡同样受「仅第 1 次发放」锁死，但不随单个盟约禁用消失
-  assert.equal(hexBondCardBlocked(general, 1, new Set()), false);
-  assert.equal(hexBondCardBlocked(general, 2, new Set()), true);
-  assert.equal(hexBondCardBlocked(general, 1, new Set(['炎'])), false);
+  assert.equal(hexBondCardBlocked(yan, 1), false);
+  assert.equal(hexBondCardBlocked(yan, 2), true);
+  assert.equal(hexBondCardBlocked(victoria, 1), false);
+  assert.equal(hexBondCardBlocked(victoria, 3), true);
+  // 通用盟约卡同样只受「仅第 1 次发放」约束
+  assert.equal(hexBondCardBlocked(general, 1), false);
+  assert.equal(hexBondCardBlocked(general, 2), true);
   // 非盟约卡不受此规则影响
-  assert.equal(hexBondCardBlocked(card('再就业回执'), 3, new Set()), false);
+  assert.equal(hexBondCardBlocked(card('再就业回执'), 3), false);
 });
 
 test('后续发放的赠予池里不再出现盟约卡', () => {

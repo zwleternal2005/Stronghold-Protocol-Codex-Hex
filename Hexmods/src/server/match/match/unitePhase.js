@@ -61,7 +61,7 @@ export class MatchUnite {
       spawns: this._sanitizeSpawns(wave.spawns),
       routes: wave.routes,
       sharedBoss: null,
-      flags: { layerGainsEnabled: false, ...this.gd.dp, bondLayerUncap: this.globalSettings.bondLayerUncap === true, operatorLayerCapScale: this.globalSettings.operatorLayerCapScale },
+      flags: { layerGainsEnabled: false, ...this.gd.dp, bondLayerUncap: this.globalSettings.bondLayerUncap === true, dpInfinite: this.globalSettings.infiniteCost === true, operatorLayerCapScale: this.globalSettings.operatorLayerCapScale },
       fieldId: 'u',
       // leaked enemies re-enter with the stats they had: the round template's stat overrides apply again
       enemyOverrides: this.wave && this.wave.overrides ? this.wave.overrides : {},

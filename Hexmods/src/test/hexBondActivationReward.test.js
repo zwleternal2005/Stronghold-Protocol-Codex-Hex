@@ -16,6 +16,15 @@ function fixture() {
   return { match, ps: match.players.get('p1') };
 }
 const card = name => HEX_CATALOG.find(c => c.name === name);
+/** 把手牌里的某个干员直接放上场（测试用：board 键随便给）。 */
+function deployFromHand(ps, chessId, key) {
+  const idx = ps.hand.findIndex(p => p && p.id === chessId);
+  assert.ok(idx >= 0, `手牌里应有 ${chessId}`);
+  const piece = ps.hand[idx];
+  ps.hand[idx] = null;
+  ps.board.set(key, piece);
+  ps.recompute();
+}
 
 test('聚合海克斯激活第一档而不虚增实际人数', () => {
   const { match, ps } = fixture();
@@ -32,10 +41,15 @@ test('聚合海克斯激活第一档而不虚增实际人数', () => {
     for (const ban of ['docShip', '聚合']) {
       match.disabledBonds = [ban];
       ps.recompute();
-      assert.equal(ps.bonds.docShip.active, false);
-      assert.equal(ps.bonds.docShip.tier, 0);
-      assert.equal(applyHexEffect(match, ps, card('愈合于铿锵战火')).reason, 'bond-disabled-or-missing');
+      // 0.1.7：抽签禁用只限制干员供给，盟约与盟约卡都照常生效（被禁用的盟约也要能被海克斯点亮）。
+      assert.equal(ps.bonds.docShip.active, true);
+      assert.equal(applyHexEffect(match, ps, card('愈合于铿锵战火')).status, 'applied');
     }
+    match.disabledBonds = [];
+    match.staticInactiveBonds = ['docShip'];
+    ps.recompute();
+    assert.equal(ps.bonds.docShip.active, true);
+    assert.equal(applyHexEffect(match, ps, card('愈合于铿锵战火')).status, 'applied');
   } finally { match.dispose(); }
 });
 
@@ -52,8 +66,14 @@ test('不再孤独从库存获取不超过调度等级的独行干员', () => {
     assert.ok(chess.bonds.includes('soloShip'));
     assert.ok(chess.tier <= ps.shop.level);
     assert.equal(match.pool.totalLeft(), before - 1);
+    // 0.1.7：禁用不再锁卡——改为绕过出池限制，直接带来一名独行干员，并让独行按人数正常激活
     match.disabledBonds = ['soloShip'];
-    assert.equal(applyHexEffect(match, ps, card('不再孤独')).reason, 'bond-disabled-or-missing');
+    const again = applyHexEffect(match, ps, card('不再孤独'));
+    assert.equal(again.status, 'applied');
+    assert.equal(again.granted.length, 1);
+    assert.equal(ps.hexEffectState.unlockedBonds.soloShip, true);
+    deployFromHand(ps, again.granted[0], 'b-solo');
+    assert.equal(ps.bonds.soloShip.active, true);
   } finally { match.dispose(); }
 });
 
@@ -96,19 +116,28 @@ test('精准库存不足时不透支，按实际获取数量报告', () => {
   } finally { match.dispose(); }
 });
 
-test('精准盟约禁用时不获取干员', () => {
+test('精准盟约被禁用时改为直接带人并不吃商店库存（0.1.7）', () => {
   const { match, ps } = fixture();
   try {
+    ps.shop.level = 4;
     const before = match.pool.totalLeft();
     for (const ban of ['preciShip', '精准']) {
       match.disabledBonds = [ban];
-      assert.deepEqual(applyHexEffect(match, ps, card('屠宰与手术')), {
-        status: 'partial', granted: [], reason: 'bond-disabled-or-missing',
-      });
+      const res = applyHexEffect(match, ps, card('屠宰与手术'));
+      assert.equal(res.status, 'applied');
+      assert.equal(res.granted.length, 2);
+      for (const id of res.granted) assert.ok(ps.gd.chess(id).bonds.includes('preciShip'));
+      // 直取不占共享库存
+      assert.equal(match.pool.totalLeft(), before);
+      assert.equal(ps.hexEffectState.unlockedBonds.preciShip, true);
+      res.granted.forEach((id, i) => deployFromHand(ps, id, `b-preci-${i}`));
+      assert.equal(ps.bonds.preciShip.active, true);
     }
     match.disabledBonds = [];
     match.staticInactiveBonds = ['preciShip'];
-    assert.equal(applyHexEffect(match, ps, card('屠宰与手术')).reason, 'bond-disabled-or-missing');
+    const res = applyHexEffect(match, ps, card('屠宰与手术'));
+    assert.equal(res.status, 'applied');
+    assert.equal(res.granted.length, 2);
     assert.equal(match.pool.totalLeft(), before);
   } finally { match.dispose(); }
 });

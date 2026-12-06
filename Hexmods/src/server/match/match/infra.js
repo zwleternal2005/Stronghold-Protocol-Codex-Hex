@@ -7,6 +7,9 @@
 
 import { buildDeployMap } from '../board.js';
 
+/** 全解锁模式下「本局不激活的盟约」集合。 */
+const EMPTY_BONDS = new Set();
+
 export class MatchInfra {
   /** Run a callback with error isolation, then flush the views. */
   guard(fn) {
@@ -109,12 +112,19 @@ export class MatchInfra {
   }
 
   /**
-   * Whether a bond can matter in this match: not in the mode's static inactive list (标准: 拉特兰 / 阿戈尔 / 卡西米尔 /
-   * 奥术 … never activate, research 02 §2.1) and still with chess in the pool. 机变 tactic cards whose every target bond
-   * is dead are not offered (choices.js).
+   * 本局不激活的盟约（v0.1.8）：全解锁模式为空集，否则是模式的静态禁用表。只用于干员供给判断与 bot 规划，
+   * 不再影响盟约叠层（bondsMeta.computeBonds 一律按人数计算）。
+   */
+  get inactiveBonds() { return this.bondUnlockAll ? EMPTY_BONDS : this.gd.modeInactiveBonds; }
+
+  /**
+   * Whether a bond can matter in this match: still with chess in the pool. v0.1.8: the mode's static inactive list no
+   * longer shuts a bond down (it only removes its operators, `chessExcluded`), so a two-bond operator or an item/hex
+   * that brings members keeps the bond live even when it sits on that list. 机变 tactic cards whose every target bond is
+   * dead are not offered (choices.js).
    */
   bondLive(bondId) {
-    return !this.gd.modeInactiveBonds.has(bondId) && this.bondInPool(bondId);
+    return this.bondInPool(bondId);
   }
 
   /**

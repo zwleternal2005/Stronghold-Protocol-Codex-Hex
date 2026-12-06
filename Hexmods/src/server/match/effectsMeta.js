@@ -212,6 +212,8 @@ export class EffectDispatcher {
     const base = Number.isInteger(bb.count) && bb.count > 1 ? bb.count : 2;
     const ms = bond && Array.isArray(bond.layerMilestones) ? bond.layerMilestones.find((x) => x && Number(x.layer) > 0) : null;
     const hi = ms ? Number(ms.layer) : Number.isFinite(bb.layer) && bb.layer > 0 ? bb.layer : 100;
+    // 2026-11-25：华尔街之狼 始终视为投资人的二阶段（100 层效果）
+    if ((ps.hexPicks || []).some((p) => (typeof p === 'string' ? p : p.name) === '华尔街之狼')) return base + 1;
     return b.layers >= hi ? base + 1 : base;
   }
 
@@ -547,6 +549,8 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
     lp: () => ps.lp,
     alive: () => ps.alive,
     bandId: () => ps.bandId,
+    /** 该玩家是否持有某个海克斯（内容处理按卡名判断，与 hexEffects.hexOwned 同口径）。 */
+    hasHex: (name) => (ps.hexPicks || []).some((p) => p && p.name === name),
     commandEffectId: ps.command?.currentEffectId ?? null,
     teamMedicGranted: () => m.teamMedicGranted(),
     shopLevel: () => ps.shop.level,
@@ -572,6 +576,7 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
      */
     pieceAt: (row, col) => { const p = Number.isInteger(row) && Number.isInteger(col) ? ps.board.get(tileKey(row, col)) : null; return p ? ps.pieceView(p, [row, col]) : null; },
     chessRecord: (id) => gd.chess(id),
+    bondExcluded: (id) => m.disabledBonds.includes(id) || m.staticInactiveBonds.includes(id),
     /** Bonds a chess piece counts for: its own + those granted by 变形同构体 pairings. */
     pieceBonds: (uid, fallbackPiece = null) => {
       const piece = ps.find(uid)?.piece || (source?.piece?.uid === uid ? source.piece : null)
@@ -588,7 +593,7 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
     },
     stats: () => ({ ...ps.stats }),
     roundStats: () => ({ ...ps.round }),
-    shopSlots: () => ps.shop.slots.map((s) => (s ? { kind: s.kind, id: s.id, basePrice: s.basePrice, sold: !!s.sold, frozen: !!s.frozen } : null)),
+    shopSlots: () => ps.shop.slots.map((s) => (s ? { kind: s.kind, id: s.id, basePrice: s.basePrice, sold: !!s.sold, frozen: !!s.frozen, ...(s.fixed ? { fixed: true } : {}) } : null)),
 
     // ---- counters (player scope, persistent)
     counter: (k) => (Number.isFinite(ps.counters[k]) ? ps.counters[k] : 0),
@@ -604,13 +609,44 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
     addPendingFunds: (n) => { const v = finiteInt(n); if (v > 0) { ps.pendingFunds += v; ps.dirty(); } return v > 0 ? v : 0; },
     spendFunds: (n) => { const v = finiteInt(n); if (!ps.spend(v)) return false; ps._afterSpend(v, 'effect'); return true; },
     grantFreeRefresh: (n = 1) => { const v = finiteInt(n); if (v > 0) { ps.shop.freeRefreshes += v; ps.dirty(); } return ps.shop.freeRefreshes; },
-    /** One special-refresh charge: the next rollShop shows `count` chess of `bond`. Absent until a garrison grants it. */
+    /**
+     * One special-refresh charge: the next rollShop shows `count` chess of `bond`. A 指挥 refresh passes
+     * `skipBondRefresh` and does not spend it [ASSUMED] (the shown row is the command's own picks). Absent until a
+     * garrison grants it.
+     */
     grantBondRefresh: (bond, count) => {
       const n = finiteInt(count);
       if (!(n > 0) || typeof bond !== 'string' || !gd.bond(bond)) return 0;
       if (!Array.isArray(ps.shop.bondRefresh)) ps.shop.bondRefresh = [];
       ps.shop.bondRefresh.push({ bond, count: n });
       return n;
+    },
+    /**
+     * This roll is a special refresh (the slots panel plays whole_card_refresh_special). Used by a band's
+     * onRefresh path that rewrites the row itself (佩佩: the charge is armed on level-up and spent by
+     * the next manual refresh); the bondRefresh path marks it in rollShop instead. Spending a 佩佩 charge
+     * decrements the armed count by one: a second armed charge (the next 2/4/6 upgrade before a refresh)
+     * stays pending, so the button keeps its special state.
+     */
+    markSpecialRefresh: () => {
+      ps.shop.specialRefresh = true;
+      const charges = Number(ps.shop.specialRefreshCharges) || 0;
+      if (charges > 0) ps.shop.specialRefreshCharges = charges - 1;
+      ps.dirty();
+      return true;
+    },
+    /**
+     * Arm one special refresh WITHOUT rolling: the charge waits for the next roll, but the shop draws the
+     * refresh button's special state right away (C# ctrl `_specToggle`; the roll marker `isSpecialRecruit`
+     * only exists once that roll happens). 佩佩's 博学多通 uses this so 「至2、4和6级后，获得1次特殊刷新」
+     * lights the button on the upgrade itself, not on the next manual refresh. Counted, because the upgrades
+     * can arrive faster than the refreshes (两连升级 with no roll in between = two pending charges).
+     * @returns {number} the charges now pending
+     */
+    armSpecialRefresh: () => {
+      ps.shop.specialRefreshCharges = (Number(ps.shop.specialRefreshCharges) || 0) + 1;
+      ps.dirty();
+      return ps.shop.specialRefreshCharges;
     },
     /** Resolved sell price of an owned piece (an effect override, else the table). */
     sellPrice: (uid) => {
@@ -655,7 +691,7 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
       // 自选 piece: one of the player's own stock — player/diy.js poolOf)
       const pool = typeof ps.poolOf === 'function' ? ps.poolOf(base) : m.pool;
       if (opts.requirePool !== false && pool.has(base) && pool.left(base) < 1) return null;
-      const p = ps.acquireChess(id, { source: opts.source || source.key || 'effect', toTemp: !!opts.toTemp, fromPool: opts.fromPool !== false });
+      const p = ps.acquireChess(id, { source: opts.source || source.key || 'effect', toTemp: !!opts.toTemp, fromPool: opts.fromPool !== false, ignoreBan: opts.ignoreBan === true });
       // 「歌蕾蒂娅：获得斯卡蒂」 — every silent grantChess (a 特质, 余 SERVER_MOST_BOND, a band, an item, a choice).
       // opts.toast === false skips it. A caller that already says the same thing should pass that.
       if (p && opts.toast !== false) {
@@ -689,13 +725,18 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
         return typeof opts.filter === 'function' ? !!opts.filter(id) : true;
       };
       let extra = typeof ps.diyStockEntries === 'function' ? ps.diyStockEntries() : null;
+      if (opts.ignoreBan === true && (opts.bond || typeof opts.filter === 'function')) {
+        // Targeted equipment may recruit excluded operators without adding them to the shared shop pool.
+        const banned = m.pool.banned.filter(id => f(id)).map(id => [id, { tier: gd.tierOf(id), left: gd.poolCopies(id) }]);
+        if (banned.length) extra = [...(extra || []), ...banned];
+      }
       if (Array.isArray(opts.tierExemptChess) && opts.tierExemptChess.length) {
         const exempt = [];
         // Only explicitly marked, non-shop normal forms may bypass a shop-level gate. Callers name the eligible copy.
         // [ASSUMED] For mixed candidates, use the existing per-tier copy weight; no official weights are published.
         for (const id of new Set(opts.tierExemptChess)) {
           const rec = gd.chess(id);
-          if (rec?.recruitTierExempt !== true || !rec.isHidden || rec.isGolden || rec.isDiy || m.pool.has(id) || m.chessExcluded(rec)) continue;
+          if (rec?.recruitTierExempt !== true || !rec.isHidden || rec.isGolden || rec.isDiy || m.pool.has(id) || (opts.ignoreBan !== true && m.chessExcluded(rec))) continue;
           exempt.push([id, { tier: gd.tierOf(id), left: gd.poolCopies(id), tierExempt: true }]);
         }
         if (exempt.length) extra = [...(extra || []), ...exempt];
@@ -774,20 +815,23 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
       return true;
     },
     /** Queue a free pick-one offer of chess (shop.rewardOffer; `label` defaults to offerLabel(source), the bar's header). */
-    offerChess: (ids, opts = {}) => !!ps.pushRewardOffer(opts.source || source.key || 'effect', { ids, tier: opts.tier ?? null, label: opts.label ?? offerLabel(gd, source), picks: opts.picks }),
+    offerChess: (ids, opts = {}) => !!ps.pushRewardOffer(opts.source || source.key || 'effect', { ids, tier: opts.tier ?? null, label: opts.label ?? offerLabel(gd, source), picks: opts.picks, ignoreBan: opts.ignoreBan === true }),
     /** Queue a free offer of items (shop.rewardOffer with slots of kind 'item'). `picks` > 1 keeps the offer open. */
     offerItems: (ids, opts = {}) => !!ps.pushItemOffer(ids, { source: opts.source || source.key || 'effect', tier: opts.tier ?? null, label: opts.label ?? offerLabel(gd, source), picks: opts.picks }),
-    setShopSlot: (i, slot) => {
+    setShopSlot: (i, slot, { ignoreBan = false } = {}) => {
       if (!Number.isInteger(i) || i < 0 || i >= ps.shop.slots.length) return false;
+      if (hook === 'onRefresh' && ps.shop.slots[i]?.fixed) return false;
       if (slot == null) { ps.shop.slots[i] = null; ps.dirty(); return true; }
       const kind = slot.kind === 'item' ? 'item' : 'chess';
-      if (kind === 'chess' ? !gd.chess(slot.id) || m.chessExcluded(gd.chess(slot.id)) : !gd.item(slot.id)) return false;
+      const chess = kind === 'chess' ? gd.chess(slot.id) : null;
+      if (kind === 'chess' ? !chess || (!ignoreBan && m.chessExcluded(chess)) : !gd.item(slot.id)) return false;
       const basePrice = Number.isFinite(slot.price) ? Math.max(0, Math.trunc(slot.price)) : kind === 'chess' ? gd.chessPrice(slot.id) : gd.itemPrice(slot.id);
       // a card put in while the whole shop is frozen is frozen too, as a reroll marks it (economy.js): the lock shows the
       // shop locked, and 巫恋's 售出 swap left an unfrozen card under it that the combat start then cleared (community
       // report via the owner, 2026-11-14, §37.205). An explicit `frozen` still wins.
       const frozen = slot.frozen != null ? !!slot.frozen : !!ps.shop.frozen;
       ps.shop.slots[i] = { kind, id: slot.id, basePrice, frozen, sold: false };
+      if (ignoreBan && chess && m.chessExcluded(chess)) ps.shop.slots[i].ignoreBan = true;
       ps.dirty();
       return true;
     },

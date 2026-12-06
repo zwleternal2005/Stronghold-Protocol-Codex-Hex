@@ -10,7 +10,7 @@ import { hasTraitFor } from '../operatorTraits.js';
 import { pieceDir, parseDir, mergeTile } from '../board.js';
 import { MAX_OFFER_SLOTS } from './common.js';
 import { onMerge } from '../botEmotes.js';
-import { addHexDeepSea } from '../hexEffects.js';
+import { addHexDeepSea, applyHexMerge } from '../hexEffects.js';
 
 /**
  * 精英化 keeps the sale price (the owner, 2026-11-14: 「精英化应该继承售价的」, DESIGN §37.209): the elite takes the highest
@@ -59,12 +59,13 @@ export class PlayerAcquire {
    * merges immediately when it completes a set, otherwise stows it (hand, overflow temp). Fires onGain (for the
    * elite when a merge happened, research 01 §7 "1+1+2"). Returns the owned piece (the elite after a merge) or null.
    * @param {string} chessId
-   * @param {{ source?: string, toTemp?: boolean, fromPool?: boolean, silent?: boolean }} [opts]
+   * @param {{ source?: string, toTemp?: boolean, fromPool?: boolean, silent?: boolean, ignoreBan?: boolean }} [opts]
    */
-  acquireChess(chessId, { source = 'grant', toTemp = false, fromPool = true, silent = false } = {}) {
+  acquireChess(chessId, { source = 'grant', toTemp = false, fromPool = true, silent = false, ignoreBan = false } = {}) {
     const rec = this.gd.chess(chessId);
     // a DIY slot is only ever this player's own 自选 piece: a slot it has not filled has no body (甄选干员) to gain
-    if (!rec || (rec.isDiy && !rec.diyFor) || this.m.bondChoice?.picked === null || this.m.chessExcluded(rec)) return null;
+    // A fixed lucky slot bypasses the draft ban, but nobody takes copies while the core group can still change.
+    if (!rec || (rec.isDiy && !rec.diyFor) || this.m.bondChoiceOpen?.() || (!ignoreBan && this.m.chessExcluded(rec))) return null;
     const base = this.gd.baseIdOf(chessId);
     const need = rec.isGolden ? this.gd.goldenCopies : 1;
     // the shared pool, or this player's stock of a slotted 自选 piece (player/diy.js poolOf)
@@ -153,12 +154,28 @@ export class PlayerAcquire {
     const shown = rec ? this.fieldRecord(rec) || rec : null;
     this.m.tickerFor('GOLDEN_CHAR', [this.name, shown ? shown.name : goldenId], { playerId: this.playerId });
     this.m.dispatch(this, 'onMerge', { kind: 'chess', piece: elite, baseId, consumed: consumed.map((l) => l.piece.uid), area: where });
+    applyHexMerge(this, 'chess');
     onMerge(this.m, this, { kind: 'chess' }); // AI bot says "害怕" on its 3rd chess merge of a round (enabled by default; SP_BOT_EMOTES=0 silences it)
     return elite;
   }
 
-  /** Promote a normal chess piece to its elite in place (升华, 博士投影). Takes extra pool copies when available. */
-  promote(piece) {
+  /**
+   * 幸运商店里直接买入的精锐化干员仍算一次精锐化：给一次精锐化奖励，并消耗重奏之影的额外奖励
+   * （用户 2026-11-21 口径）。普通购买不会走到这里。
+   */
+  grantPurchasedEliteReward(piece) {
+    if (!piece || piece.kind !== 'chess' || !this.gd.isGolden(piece.id)) return false;
+    this.stats.merges++;
+    this.pushRewardOffer('merge');
+    const encore = this.hexEffectState?.encore;
+    if (encore && encore.left > 0 && (this.hexPicks || []).some((p) => p.name === '重奏之影')) {
+      encore.left--;
+      this.pushRewardOffer('merge');
+    }
+    return true;
+  }
+
+  /** Promote a normal chess piece to its elite in place (升华, 博士投影). Takes extra pool copies when available. */  promote(piece) {
     if (!piece || piece.kind !== 'chess' || this.gd.isGolden(piece.id)) return false;
     const goldenId = this.gd.goldenIdOf(piece.id);
     if (!goldenId) return false;
@@ -229,13 +246,17 @@ export class PlayerAcquire {
    * the roll's tier — not the ordinary shop's shopLevel gate). 卫戍协议/帮助 干员晋升 names one temporary refresh one tier
    * above the 调度中心 and no separate pool; the owner decided on 2026-10-12 that the refresh includes 自选 of the newly
    * reached tier. 0.2.0 had [ASSUMED] the shop-level gate on this refresh too (DESIGN §25); §30.23 reverses that.
-   * An offer built from explicit `ids` does not roll.
+   * An offer built from explicit `ids` does not roll. Like every queued offer it lapses, unpicked, at the end of the
+   * prep in which the player could act on it (`due`, offerDue: this prep before Ready, else the next — DESIGN §37.339).
    */
-  pushRewardOffer(source = 'merge', { tier = null, ids = null, label = null, picks = null } = {}) {
+  pushRewardOffer(source = 'merge', { tier = null, ids = null, label = null, picks = null, ignoreBan = false } = {}) {
     const ro = this.gd.rewardOffer();
     const t = Number.isInteger(tier) ? tier : Math.min(this.shop.level + ro.tierOffset, ro.maxTier);
     // an offer never shows one operator twice, whoever built the list (user playtest #6 item 19)
-    let list = Array.isArray(ids) ? [...new Set(ids)].filter((id) => this.gd.chess(id) && !this.m.chessExcluded(this.gd.chess(id))) : null;
+    let list = Array.isArray(ids) ? [...new Set(ids)].filter((id) => {
+      const rec = this.gd.chess(id);
+      return rec && (ignoreBan || !this.m.chessExcluded(rec));
+    }) : null;
     if (!list) {
       list = [];
       const fresh = (id) => !list.includes(id);
@@ -246,7 +267,8 @@ export class PlayerAcquire {
       }
     }
     if (!list.length) return null;
-    const offer = { tier: t, source, label: typeof label === 'string' && label ? label : null, slots: list.slice(0, MAX_OFFER_SLOTS).map((id) => ({ kind: 'chess', id, price: ro.price, sold: false })) };
+    const offer = { tier: t, source, label: typeof label === 'string' && label ? label : null, slots: list.slice(0, MAX_OFFER_SLOTS).map((id) => ({ kind: 'chess', id, price: ro.price, sold: false })), due: this._tempDueNow() };
+    if (ignoreBan && Array.isArray(ids)) offer.ignoreBan = true;
     if (Number.isInteger(picks) && picks > 1) offer.picks = Math.min(picks, offer.slots.length);
     this.offers.push(offer);
     this.dirty();
@@ -255,12 +277,12 @@ export class PlayerAcquire {
 
   /**
    * Queue a free pick-one offer of items (凯瑟琳 定向投放, 娜仁图亚 见者有份); shown as shop.rewardOffer with slots of kind
-   * 'item' under its `label` (the effect's name; player report #6 after 0.1.0).
+   * 'item' under its `label` (the effect's name; player report #6 after 0.1.0). It lapses like pushRewardOffer's (`due`).
    */
   pushItemOffer(ids, { source = 'effect', tier = null, label = null, picks = null } = {}) {
     const list = [...new Set(Array.isArray(ids) ? ids : [])].filter((id) => this.gd.item(id) && this.m.itemPool.canGain(id)).slice(0, MAX_OFFER_SLOTS);
     if (!list.length) return null;
-    const offer = { tier: Number.isInteger(tier) ? tier : null, source, label: typeof label === 'string' && label ? label : null, slots: list.map((id) => ({ kind: 'item', id, price: 0, sold: false })) };
+    const offer = { tier: Number.isInteger(tier) ? tier : null, source, label: typeof label === 'string' && label ? label : null, slots: list.map((id) => ({ kind: 'item', id, price: 0, sold: false })), due: this._tempDueNow() };
     if (Number.isInteger(picks) && picks > 1) offer.picks = Math.min(picks, offer.slots.length);
     this.offers.push(offer);
     this.dirty();
@@ -382,6 +404,7 @@ export class PlayerAcquire {
     }
     this.stats.itemMerges++;
     this.m.dispatch(this, 'onMerge', { kind: 'item', piece, itemId: incoming.id, consumed: consumed.map((l) => l.piece.uid) });
+    applyHexMerge(this, 'item');
     return piece;
   }
 
@@ -397,6 +420,7 @@ export class PlayerAcquire {
     this.stow(golden, { allowTemp: true });
     this.stats.itemMerges++;
     this.m.dispatch(this, 'onMerge', { kind: 'item', piece: golden, itemId, consumed: consumed.map((l) => l.piece.uid) });
+    applyHexMerge(this, 'item');
     return golden;
   }
 

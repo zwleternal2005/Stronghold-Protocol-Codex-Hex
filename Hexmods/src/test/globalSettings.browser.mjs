@@ -100,20 +100,27 @@ function inspect() {
   result.open = open;
   result.editable = modal?.querySelector('[data-editable]')?.dataset.editable ?? result.editable;
   if (modal) {
+    const panel = (id) => modal.querySelector('[aria-labelledby="global-settings-' + id + '"]');
     const sliders = [...modal.querySelectorAll('input[type="range"]')];
     const switches = [...modal.querySelectorAll('input[type="checkbox"]')];
-    const endless = modal.querySelector('[data-testid="global-setting-endless"] button');
+    const endlessRanges = [...(panel('endless')?.querySelectorAll('input[type="range"]') || [])];
     result.controls = {
-      difficulty: !!modal.querySelector('[aria-labelledby="global-settings-difficulty"]'),
-      gameplay: !!modal.querySelector('[aria-labelledby="global-settings-gameplay"]'),
+      difficulty: !!panel('difficulty'),
+      gameplay: !!panel('gameplay'),
+      endless: !!panel('endless'),
+      endlessTab: !!modal.querySelector('[data-testid="global-settings-tab-endless"]'),
       sliderCount: sliders.length,
-      sliderRanges: sliders.every((input) => input.min === '0' && input.max === '10' && input.step === '1'),
+      sliderRanges: [...(panel('difficulty')?.querySelectorAll('input[type="range"]') || [])].every((input) => input.min === '0' && input.max === '10' && input.step === '1'),
+      endlessRanges: endlessRanges.every((input) => input.min === '5' && input.max === '20' && input.step === '1'),
+      endlessGainValues: endlessRanges.map((input) => Number(input.value)),
       sliderValues: sliders.map((input) => Number(input.value)),
       switchCount: switches.length,
       mercyDefaultOn: modal.querySelector('[data-testid="global-setting-difficultyMercy"] input')?.checked === true,
       infiniteFundsDefaultOff: modal.querySelector('[data-testid="global-setting-infiniteFunds"] input')?.checked === false,
+      infiniteCostDefaultOff: modal.querySelector('[data-testid="global-setting-infiniteCost"] input')?.checked === false,
       classicDefaultOff: modal.querySelector('[data-testid="global-setting-classicAutoChess"] input')?.checked === false,
-      endlessDisabled: endless?.disabled === true && endless?.getAttribute('aria-disabled') === 'true',
+      endlessDefaultOff: modal.querySelector('[data-testid="global-setting-endlessEnabled"] input')?.checked === false,
+      endlessBeta: panel('endless')?.querySelector('.global-settings__beta')?.textContent === 'BETA',
     };
     result.changes = [...modal.querySelectorAll('input')].map((input) => ({
       type: input.type, value: input.type === 'checkbox' ? input.checked : Number(input.value), disabled: input.disabled,

@@ -135,7 +135,7 @@ test('持有深海才扩展阿戈尔3/6/9/12档，快照复制有效阈值', () 
   } finally { match.dispose(); }
 });
 
-test('愈合仅保底第一档，实际六人才到聚合第三档，禁用优先于强制激活', () => {
+test('愈合仅保底第一档，实际六人才到聚合第三档，静态禁用不再压住强制激活', () => {
   const { match, ps } = bondFixture();
   try {
     ps.hexPicks = [{ name: '愈合于铿锵战火' }];
@@ -156,28 +156,77 @@ test('愈合仅保底第一档，实际六人才到聚合第三档，禁用优�
     assert.equal(computeBonds(ps.gd, ps).miraShip.tier, 1);
     ps.hexPicks = [{ name: '愈合于铿锵战火' }, { name: '深海倾灭' }];
     ps.bondCountBonus.egirShip = 12;
+    // 0.1.6：本局抽签禁用只把干员移出商店池，不再关闭盟约——双盟约/强制激活的干员照常叠层。
+    match.disabledBonds = [];
+    const base = computeBonds(ps.gd, ps);
     for (const byName of [false, true]) {
       match.disabledBonds = byName ? ['聚合', '阿戈尔', '奇迹'] : ['docShip', 'egirShip', 'miraShip'];
       const states = computeBonds(ps.gd, ps);
       for (const id of ['docShip', 'egirShip', 'miraShip']) {
-        assert.equal(states[id].active, false);
-        assert.equal(states[id].tier, 0);
+        assert.equal(states[id].count, base[id].count);
+        assert.equal(states[id].tier, base[id].tier);
+        assert.equal(states[id].active, base[id].active);
+        assert.deepEqual(states[id].thresholds, base[id].thresholds);
       }
     }
     match.disabledBonds = [];
+    ps.hexEffectState = {}; // 清掉上一步的强制激活，单看静态禁用
     match.staticInactiveBonds = ['egirShip'];
-    assert.equal(computeBonds(ps.gd, ps).egirShip.tier, 0);
+    // v0.1.8：静态禁用只把干员移出牌库，盟约按现有成员照常计档（egirShip 的 bondCountBonus 停在 12）
+    assert.equal(computeBonds(ps.gd, ps).egirShip.tier, 4);
     ps.gd.modeInactiveBonds.add('docShip');
-    const states = computeBonds(ps.gd, ps);
-    assert.equal(states.docShip, undefined);
-    const off = offBondCounts(ps.gd, ps);
-    for (const full of [false, true]) {
-      const row = bondList(ps.gd, states, { full, off }).find(b => b.bondId === 'docShip');
-      assert.equal(row.off, true);
-      assert.equal(row.active, false);
-      assert.deepEqual(row.thresholds, [2, 3, 6]);
-      assert.deepEqual(row.hexEffects, hexDescriptions('愈合于铿锵战火'));
+    try {
+      const states = computeBonds(ps.gd, ps);
+      // 0.1.7：愈合于铿锵战火 点亮聚合，模式静态禁用不再压住强制激活
+      assert.equal(states.docShip.active, true);
+      assert.equal(states.docShip.count, 6);   // 上面把 bondCountBonus 停在 6
+      assert.equal(states.docShip.tier, 3);
+      assert.deepEqual(states.docShip.hexEffects, hexDescriptions('愈合于铿锵战火'));
+      const off = offBondCounts(ps.gd, ps);
+      for (const full of [false, true]) {
+        const row = bondList(ps.gd, states, { full, off }).find(b => b.bondId === 'docShip');
+        assert.equal(row.off, undefined);
+        assert.equal(row.active, true);
+        assert.deepEqual(row.thresholds, [2, 3, 6]);
+      }
+    } finally {
+      ps.gd.modeInactiveBonds.delete('docShip');
     }
+  } finally { match.dispose(); }
+});
+
+test('抽签禁用只让干员离池，双盟约干员仍为被禁盟约叠层', () => {
+  const { match, ps } = bondFixture();
+  try {
+    // 艾丝黛尔一类：萨尔贡 + 独行。独行被本局禁用，但另一个盟约没禁，所以她照常留在池里。
+    const two = ps.gd.visibleChess.find(id => {
+      const bonds = ps.gd.chess(id)?.bonds;
+      return Array.isArray(bonds) && bonds.includes('soloShip') && bonds.some(b => b !== 'soloShip');
+    });
+    assert.ok(two);
+    const other = ps.gd.chess(two).bonds.find(b => b !== 'soloShip');
+    assert.equal(ps.gd.bondsExclude(ps.gd.chess(two), new Set(['soloShip'])), false);
+    ps.board.set('b1', { kind: 'chess', id: two, items: [] });
+    match.disabledBonds = ['soloShip'];
+    const st = computeBonds(ps.gd, ps);
+    assert.equal(st.soloShip.count, 1);
+    assert.equal(st.soloShip.active, true);
+    assert.equal(st.soloShip.tier, 1);
+    assert.equal(st[other].count, 1);
+    // 唯一盟约被禁的干员仍然离池
+    const only = ps.gd.visibleChess.find(id => {
+      const bonds = ps.gd.chess(id)?.bonds;
+      return Array.isArray(bonds) && bonds.length === 1 && bonds[0] === other;
+    });
+    if (only) assert.equal(ps.gd.bondsExclude(ps.gd.chess(only), new Set([other])), true);
+    // 模式静态不激活列表才是真正的关闭
+    match.disabledBonds = [];
+    match.staticInactiveBonds = ['soloShip'];
+    const offState = computeBonds(ps.gd, ps);
+    // v0.1.8：静态禁用同样只影响干员供给，独行有 1 名成员就照常 1 档
+    assert.equal(offState.soloShip.tier, 1);
+    assert.equal(offState.soloShip.active, true);
+    assert.equal(offState[other].count, 1);
   } finally { match.dispose(); }
 });
 

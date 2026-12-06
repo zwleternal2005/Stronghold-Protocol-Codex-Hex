@@ -38,12 +38,16 @@
   <link rel="stylesheet" href="/css/screens/lobby.css" />
   <link rel="stylesheet" href="/css/screens/room.css" />
   <link rel="stylesheet" href="/css/screens/game.css" />
+  <link rel="stylesheet" href="/css/screens/channel-chat.css" />
   <link rel="stylesheet" href="/css/screens/match-popups.css" />
   <link rel="stylesheet" href="/css/screens/protocol-boot.css" />
   <link rel="stylesheet" href="/css/screens/boss-plates.css" />
   <link rel="stylesheet" href="/css/screens/game-shop.css" />
   <link rel="stylesheet" href="/css/screens/game-reghud.css" />
+  <link rel="stylesheet" href="/css/screens/game-shop-canvas.css" />
   <link rel="stylesheet" href="/css/screens/game-panels.css" />
+  <link rel="stylesheet" href="/css/screens/morph-shop.css" />
+  <link rel="stylesheet" href="/css/screens/bond.css" />
   <link rel="stylesheet" href="/css/screens/briefing.css" />
   <link rel="stylesheet" href="/css/screens/diy-check.css" />
   <link rel="stylesheet" href="/css/screens/draft.css" />
@@ -53,6 +57,7 @@
   <link rel="stylesheet" href="/css/screens/loadout.css" />
   <link rel="stylesheet" href="/css/screens/stats.css" />
   <link rel="stylesheet" href="/css/screens/sweep.css" />
+  <link rel="stylesheet" href="/css/screens/protocol-db.css" />
   <link rel="stylesheet" href="/css/emotes.css" />
   <link rel="stylesheet" href="/css/devices.css" />
   <link rel="stylesheet" href="/css/ui-theme.css" />
@@ -72,11 +77,18 @@
 <body>
   <div id="app"></div>
 
-  <div id="boot" class="boot" aria-hidden="true">
+  <div id="boot" class="boot">
     <div class="boot__inner">
-      <div class="boot__hex"></div>
+      <div class="boot__hex" aria-hidden="true"></div>
       <div class="boot__text">STRONGHOLD PROTOCOL</div>
-      <div id="boot-err" class="boot__err"></div>
+      <div id="boot-err" class="boot__err" role="status"></div>
+      <section id="boot-downloads" class="boot__downloads" aria-label="本地客户端下载" hidden>
+        <p>通过网页进入服务器需要加载大量资源，可能出现卡顿。想获得更流畅的游戏体验，请下载本地客户端。</p>
+        <div class="boot__downloads-actions">
+          <a class="btn btn--secondary" href="https://pan.quark.cn/s/2a78f8791d4c" target="_blank" rel="noopener noreferrer">下载 PC 版</a>
+          <a class="btn btn--secondary" href="https://pan.quark.cn/s/3ced06244e8d" target="_blank" rel="noopener noreferrer">下载安卓版</a>
+        </div>
+      </section>
     </div>
   </div>
 

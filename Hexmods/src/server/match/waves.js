@@ -256,11 +256,10 @@ export function scaleFor(gd, r) {
   return gd.enemyScale(r);
 }
 
-/** The spawn mods of a round's scale for a non-leader enemy: HP / ATK / speed, plus `supplyHpMul` when the round has one. */
-export function roundMods(scale) {
-  const m = { hpMul: scale.hpMul, atkMul: scale.atkMul, speedMul: scale.speedMul };
-  if (scale.supplyHpMul != null) m.supplyHpMul = scale.supplyHpMul;
-  return m;
+/** The round effects travel with a spawn. The leader's shared HP pool is set separately. */
+export function roundMods(scale, isBoss = false) {
+  const { hpMul, supplyHpMul, ...mods } = scale;
+  return isBoss ? mods : { hpMul, ...mods, ...(supplyHpMul != null ? { supplyHpMul } : {}) };
 }
 
 /** Slot class of an enemy that has no placeholder slot (literal template keys, bounty adds). */
@@ -288,8 +287,8 @@ function previewInfo(gd, key, route, boss = false, leader = undefined) {
  * @returns {{ spawns: object[], actions: object[] }} actions[i] = { index, key, tplKey, slot, time, count, tplCount, window, routeIndex, valid,
  *   server } (`server` = client ShouldActionUpToServer: valid, not the leader, no random spawn group)
  */
-function templateSpawns(gd, tpl, round, pick) {
-  const scale = scaleFor(gd, round);
+function templateSpawns(gd, tpl, round, pick, scaleOverride = null) {
+  const scale = scaleOverride || scaleFor(gd, round);
   const ph = placeholderMap(gd);
   const routes = Array.isArray(tpl.routes) ? tpl.routes : [];
   const leader = isLeaderTemplate(tpl);
@@ -338,7 +337,7 @@ function templateSpawns(gd, tpl, round, pick) {
       // enemy_exclude = enemy_9012_acloon): leader parts take them all; the leader takes ATK / speed but not HP — its HP
       // is the server pool, "领袖单位于服务器的生命值加成不受上述加成影响" (PRTS 下半). `supplyHpMul` (roundMods) rides along for
       // the 器物 hit-count units, which 补给线 / 补给线II leave out (archetypes.js `times`; also a 频次 enemy's death spawn)
-      mods: isBoss ? { atkMul: scale.atkMul, speedMul: scale.speedMul, slot } : { ...roundMods(scale), slot },
+      mods: { ...roundMods(scale, isBoss), slot },
       actionIndex: i,
       preview: previewInfo(gd, key, routes[routeIndex], isBoss, leader),
     };
@@ -388,11 +387,40 @@ export function buildNormalWave(gd, rng, factions, round) {
 }
 
 /**
- * Boss / hidden round template for one boss field; escorts follow the pick of the round's own slot.
- * @param {{ bossId: string, solo: boolean }} opts solo → `_s` template (lone player or solo mode)
+ * 无尽普通波（beta）：沿用「最后 9–13 关」中 repRound 的模板、敌人组合与时限，倍率换成无尽成长后的 scale。
+ * @param {number} repRound 9–13（本模式 bossRound 前 5 关内）
+ * @param {object} scale endlessScale() 的结果（hpMul / atkMul / defMul / resMul）
  */
-export function buildBossWave(gd, rng, factions, round, { bossId, solo }) {
-  const rc = gd.roundCfg(round);
+export function buildEndlessWave(gd, rng, factions, repRound, scale) {
+  const rc = gd.roundCfg(repRound);
+  const templateId = rc && typeof rc.template === 'string' ? rc.template : null;
+  const tpl = templateId ? gd.wave(templateId) : null;
+  const timeLimit = gd.combatTimeLimit(repRound);
+  if (!tpl) return { templateId, spawns: [], routes: [], extraRoutes: [], timeLimit, overrides: {}, pick: null, entries: { ground: null, fly: null }, actions: [], scale, repRound };
+  const pick = roundPick(gd, rng, factions, repRound);
+  const { spawns, actions } = templateSpawns(gd, tpl, repRound, pick, scale);
+  return {
+    templateId,
+    spawns,
+    routes: Array.isArray(tpl.routes) ? tpl.routes : [],
+    extraRoutes: Array.isArray(tpl.extraRoutes) ? tpl.extraRoutes : [],
+    timeLimit,
+    overrides: tpl.overrides && typeof tpl.overrides === 'object' ? tpl.overrides : {},
+    pick,
+    entries: entriesView(gd, pick),
+    actions,
+    scale,
+    repRound,
+  };
+}
+
+/**
+ * Boss / hidden round template for one boss field; escorts follow the pick of the round's own slot.
+ * @param {{ bossId: string, solo: boolean, pickRound?: number, scale?: object }} opts solo → `_s` template (lone player or solo mode);
+ *   pickRound / scale let 无尽 Boss 战复用主流程 14 / 15 关的模板与敌人组合，换成成长后的倍率
+ */
+export function buildBossWave(gd, rng, factions, round, { bossId, solo, pickRound = round, scale = null }) {
+  const rc = gd.roundCfg(pickRound);
   const map = rc && rc.bossTemplates && typeof rc.bossTemplates === 'object' ? rc.bossTemplates : {};
   let templateId = typeof map[bossId] === 'string' ? map[bossId] : null;
   if (!templateId) {
@@ -402,9 +430,9 @@ export function buildBossWave(gd, rng, factions, round, { bossId, solo }) {
   if (templateId && solo && !/_s$/.test(templateId) && gd.wave(`${templateId}_s`)) templateId = `${templateId}_s`;
   if (templateId && !solo && /_s$/.test(templateId) && gd.wave(templateId.replace(/_s$/, ''))) templateId = templateId.replace(/_s$/, '');
   const tpl = templateId ? gd.wave(templateId) : null;
-  if (!tpl) return { templateId, spawns: [], routes: [], extraRoutes: [], timeLimit: Infinity, overrides: {}, pick: null, entries: { ground: null, fly: null }, actions: [] };
-  const pick = roundPick(gd, rng, factions, round);
-  const { spawns, actions } = templateSpawns(gd, tpl, round, pick);
+  if (!tpl) return { templateId, spawns: [], routes: [], extraRoutes: [], timeLimit: Infinity, overrides: {}, pick: null, entries: { ground: null, fly: null }, actions: [], scale };
+  const pick = roundPick(gd, rng, factions, pickRound);
+  const { spawns, actions } = templateSpawns(gd, tpl, pickRound, pick, scale);
   return {
     templateId,
     spawns,
@@ -415,6 +443,7 @@ export function buildBossWave(gd, rng, factions, round, { bossId, solo }) {
     pick,
     entries: entriesView(gd, pick),
     actions,
+    scale,
   };
 }
 

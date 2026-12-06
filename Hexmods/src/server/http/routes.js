@@ -55,14 +55,15 @@ function contentSets(lobby) {
  *           assetIndex?: ReturnType<typeof import('./assetIndex.js').createAssetIndex> | null,
  *           views?: ReturnType<typeof import('./assetViews.js').createManifestViews> | null, trusted?: any,
  *           versions?: ReturnType<typeof import('../versions.js').createVersionSets> | null,
- *           versionHosts?: { stats: () => object } | null }} health
+ *           versionHosts?: { stats: () => object } | null, cloudRelay?: boolean }} health
  *   content: the server's vanilla content (server/plugins/identity.js); versions / versionHosts: the official versions
  *   and their match hosts (DESIGN §35.23)
  * @param {boolean} [withTraffic]
  */
-export function healthReport({ startedAt, network, registry, lobby, content = null, traffic, assetIndex, views, trusted, versions = null, versionHosts = null }, withTraffic = false) {
+export function healthReport({ startedAt, network, registry, lobby, content = null, traffic, assetIndex, views, trusted, versions = null, versionHosts = null, cloudRelay = false }, withTraffic = false) {
   const report = {
-    ok: true, version: PROTOCOL_VERSION, app: APP_VERSION, uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+    ok: true, version: PROTOCOL_VERSION, app: APP_VERSION, mod: MOD_VERSION, uptimeSec: Math.round((Date.now() - startedAt) / 1000),
+    ...(cloudRelay ? { cloudRelay: true } : {}),
     // the runtime the server is serving right now (public/js/ui/buildGuard.js): a page whose own build is
     // older than this reloads itself, so a deploy reaches clients that never reload
     build: buildTag(),
@@ -73,9 +74,11 @@ export function healthReport({ startedAt, network, registry, lobby, content = nu
     sockets: network.connectionCount, sessions: registry.size, ...lobby.stats(),
   };
   if (trusted && Object.keys(trusted).length) report.plugins = trusted;
-  // the official versions (DESIGN §35.23): only when another one than 第二期下半 is enabled
+  // the official versions (DESIGN §35.23): only when another one than 第二期下半 is enabled — `loaded`: how many of the
+  // others have their data in memory now (loaded on first use, server/versions.js; DESIGN §37.325)
   if (versions && versions.nonDefault.length) {
-    report.versions = { enabled: [...versions.ids], default: versions.defaultId,
+    report.versions = { enabled: [...versions.ids], default: versions.defaultId, loaded: versions.stats().loaded,
+      content: Object.fromEntries(versions.ids.map((id) => [id, versions.csOf(id)])),
       hosts: versionHosts ? versionHosts.stats() : { workers: 0, matches: 0, transport: 'process' } };
   }
   if (withTraffic && traffic) report.traffic = traffic.snapshot();

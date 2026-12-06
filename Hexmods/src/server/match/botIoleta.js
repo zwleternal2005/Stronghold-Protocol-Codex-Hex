@@ -34,7 +34,7 @@ export const IOLETA_BOT = Object.freeze({
     // [ASSUMED] Prefer Russell when offered and free; all other choices use the legacy picker.
     const id = 'band_ioleta';
     if (m.gd.bandIds().includes(id) && !m.bandTaken(id, ps.playerId)
-      && !m.gd.bandBondIds(id).some(b => m.gd.modeInactiveBonds.has(b))) return id;
+      && !m.gd.bandBondIds(id).some(b => (m.inactiveBonds ?? m.gd.modeInactiveBonds).has(b))) return id;
     return botPickBand(m, ps);
   },
   ...prep,

@@ -8,6 +8,7 @@ import { testSlice } from '../testTrace.js';
 import { DELAYS } from './common.js';
 import { beginCommandPrep } from '../bandCommands.js';
 import { advanceHexEffects } from '../hexEffects.js';
+import { endlessKindAt } from '../endless.js';
 
 /**
  * §37.72 [ASSUMED] Wall-clock ms the built-in bot's prep may still need once an external plan seat's decision ends (its
@@ -41,7 +42,11 @@ export class MatchPrep {
       // about to start. releaseDeferred is this call only: a scroll's equipDirect must still see the mark.
       ps.checkItemMerges({ releaseDeferred: true });
       ps.recompute();
-      this.dispatch(ps, 'onPrepStart', { round: this.round });
+      try {
+        this.dispatch(ps, 'onPrepStart', { round: this.round });
+      } finally {
+        delete ps.tempLayers;
+      }
       ps.recompute();
       for (const result of advanceHexEffects(this, ps, 'prepStart')) {
         if (result.status !== 'applied') this.reportError('hex', new Error(`海克斯效果未完整执行: ${ps.playerId} ${result.name} ${result.reason || result.status}`));
@@ -204,14 +209,20 @@ export class MatchPrep {
     this._cancelRehearsal();
     this.setDeadline(0);
     const alive = this.alivePlayers();
+    // The temp pieces due at this prep go before the <休整期结束时> effects however the prep ends (§37.356): the
+    // deadline already resolved every seat that was not ready, and a 规程 seat that readied with overflow after the
+    // cleanup confirmation must not carry them into a prep-end merge, a carried item's prep-end grant or a hand-count
+    // gate. What arrives during the effects is due at the next prep (_tempDueNow) and stays.
+    for (const ps of alive) ps.resolveTemp();
     for (const ps of alive) this.dispatch(ps, 'onPrepEnd', { round: this.round });
     for (const ps of alive) advanceHexEffects(this, ps, 'prepEnd');
     for (const ps of alive) ps.endPrep();
     const r = this.round;
-    if (r === this.gd.bossRound) {
+    const endlessKind = endlessKindAt(this.endless, r);
+    if (r === this.gd.bossRound || endlessKind === 'boss') {
       this.hiddenLayerSum = alive.reduce((s, p) => s + p.activatedLayers(), 0);
       this.startFinalAssault(false);
-    } else if (r === this.gd.hiddenRound) {
+    } else if (r === this.gd.hiddenRound || endlessKind === 'hidden') {
       this.startFinalAssault(true);
     } else {
       this.startCombat();

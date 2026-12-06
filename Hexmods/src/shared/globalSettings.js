@@ -7,9 +7,23 @@ export const GLOBAL_SETTINGS_DEFAULTS = Object.freeze({
   allyHpBonus: 0,
   allyAtkBonus: 0,
   infiniteFunds: false,
+  /** 破解版：游戏内无限资金（资金始终为 99） */
+  infiniteCost: false,
   classicAutoChess: false,
+  targetedDraft: false,
   bondLayerUncap: true,
   operatorLayerCapScale: 0,
+  /** 无尽模式（beta）：主波次结束后进入无限终局 */
+  endlessEnabled: false,
+  /** 每通过一波无尽（含 Boss / 隐秘核心），下一波怪物生命 / 攻击提高的百分比（5–20，默认 5） */
+  endlessWaveGain: 5,
+  /** 每次击败无尽隐秘核心后，怪物防御 / 法抗提高的百分比（5–20，默认 5） */
+  endlessBossGain: 5,
+  /**
+   * 全解锁模式（v0.1.8，无尽设置面板）：本局不抽签禁用盟约、不出现在「禁用的盟约组」选择、多人房间不显示禁用盟约，
+   * 全部干员与全部盟约都在牌库里。与 `endlessEnabled` 独立——开启即对本局生效。
+   */
+  endlessUnlockAll: false,
   hexEnabled: true,
   hexRounds: Object.freeze([1, 5, 9]),
   hexCustomEnabled: false,
@@ -18,6 +32,25 @@ export const GLOBAL_SETTINGS_DEFAULTS = Object.freeze({
 });
 
 export const OPERATOR_LAYER_CAP_SCALES = Object.freeze([-2, -1, 0, 1, 2, 3]);
+
+/** 无尽难度滑块：5%–20%，整数步进 1% */
+export const ENDLESS_GAIN_MIN = 5;
+export const ENDLESS_GAIN_MAX = 20;
+export const ENDLESS_GAIN_DEFAULT = 5;
+
+/**
+ * 定向甄选（房间全局设置 `targetedDraft`，默认关）的判定表。
+ *
+ * 每次刷新（`rollShop`：手动刷新与回合开始各算一次）整体掷**一次**骰子，落在哪一段就整店定向：
+ *   0 ~ 0.15      场上已激活的**最多**盟约（层数最高）的干员
+ *   0.15 ~ 0.20   已激活的**第二多**盟约（层数第二高）的干员
+ *   0.20 ~ 0.21   场上**已上场**（部署在棋盘上）的干员——同名副本，便于升星
+ *   0.21 ~ 1      普通刷新，与没开这个开关时完全一致
+ * 定向抽卡遵守调度中心等级与共享池剩余副本；抽不到（该盟约售罄 / 层级不符 / 没有第二个盟约也没有已上场干员）
+ * 的格子保留原本的普通结果。冻结保留下来的格子不参与替换。
+ */
+export const TARGETED_DRAFT_CHANCES = Object.freeze({ topBond: 0.15, secondBond: 0.05, deployed: 0.01 });
+
 
 export function operatorLayerCap(base, scale = 0) {
   const n = Number(base);
@@ -50,8 +83,14 @@ export function normalizeGlobalSettings(input = {}, { partial = false } = {}) {
   for (const key of ['enemyHpBonus', 'enemyAtkBonus', 'allyHpBonus', 'allyAtkBonus']) {
     if ((!partial || Object.hasOwn(out, key)) && !isBonus(out[key])) throw new RangeError(`${key} must be an integer from 0 to 10`);
   }
-  for (const key of ['infiniteFunds', 'classicAutoChess', 'bondLayerUncap', 'hexEnabled', 'hexCustomEnabled']) {
+  for (const key of ['infiniteFunds', 'infiniteCost', 'classicAutoChess', 'targetedDraft', 'bondLayerUncap', 'hexEnabled', 'hexCustomEnabled', 'endlessEnabled', 'endlessUnlockAll']) {
     if ((!partial || Object.hasOwn(out, key)) && typeof out[key] !== 'boolean') throw new TypeError(`${key} must be boolean`);
+  }
+  for (const key of ['endlessWaveGain', 'endlessBossGain']) {
+    if ((!partial || Object.hasOwn(out, key))
+      && (!Number.isInteger(out[key]) || out[key] < ENDLESS_GAIN_MIN || out[key] > ENDLESS_GAIN_MAX)) {
+      throw new RangeError(`${key} must be an integer from ${ENDLESS_GAIN_MIN} to ${ENDLESS_GAIN_MAX}`);
+    }
   }
   if ((!partial || Object.hasOwn(out, 'operatorLayerCapScale')) && !OPERATOR_LAYER_CAP_SCALES.includes(out.operatorLayerCapScale)) {
     throw new RangeError('operatorLayerCapScale must be one of -2,-1,0,1,2,3');

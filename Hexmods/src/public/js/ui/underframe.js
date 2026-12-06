@@ -5,7 +5,7 @@
 //   board operator  → 撤退 (upper-left: back to the bench) + 出售 +N (upper-right)
 //   board summon    → 撤退
 //   bench operator  → 出售 +N
-//   item / Art      → 销毁
+//   item / Art      → 出售 +1（沿用原销毁键）
 // The diamond frames the piece's tile; only its buttons take pointer events, so the unit under it can still be
 // dragged (moving it — or dropping it back on its own tile to re-orient it with the wheel). The game screen shows the
 // unit's range tiles (rotated to its facing) and the detail card beside it while it is selected (on the side away
@@ -15,13 +15,13 @@
 //
 // Button look (user playtest #2 item 7): the official sprites icon_sell / icon_destory are WHITE octagon plates with
 // the glyph cut out — tinted in the client. Drawn as is they read as a plain white block, so each button is a coloured
-// octagon plate: the sprite is used as a CSS mask over the plate colour (出售 amber like every money action, 销毁 /
-// 撤退 red) on a dark backing that shows through the glyph cut-out. Without the local sprites the same plate carries
-// the built-in glyph.
+// octagon plate: the sprite is used as a CSS mask over the plate colour (出售 amber like every money action, 撤退
+// red) on a dark backing that shows through the glyph cut-out. Without the local sprites the same plate carries the
+// built-in glyph. The former destroy icon is retained on item sale.
 //
 // TempRowNotice (user playtest #3 item 3) — the other board-anchored overlay of the prep: while the temp overflow row
 // (临时整备区, row 8, the 5 pads in front of the bench) holds pieces, a dashed red frame around that row and a label at
-// its end say that they block 准备就绪 and are destroyed when the prep ends unless moved to the bench, equipped or used.
+// 非装备溢出阻塞准备，装备溢出在准备就绪时销毁且不获得资金。
 // Placed through view.tileScreen (useTileScreen, so it follows the camera — the Final Assault prep too); it never takes
 // the pointer, so the pieces under it stay draggable.
 
@@ -98,16 +98,11 @@ export function Underframe({ view, uid = null, row, col, actions, name = '', bus
         onClick=${(e) => { stop(e); onRetreat?.(); }} title=${actions.sell != null ? t('撤退至整备区（{key}）', { key: keys.retreat }) : t('撤退至整备区')} aria-label=${t('撤退')} aria-keyshortcuts=${actions.sell != null ? keys.retreat : undefined}>
       <${RetreatGlyph} /><span class="uframe__label">${actions.sell != null ? t('撤退[{key}]', { key: keys.retreat }) : t('撤退')}</span>
     </button>` : null}
-    ${actions.sell != null ? html`<button type="button" class="uframe__btn uframe__btn--sell" disabled=${busy} onPointerDown=${stop}
-        onClick=${(e) => { stop(e); onSell?.(); }} title=${t('出售（+{sell} 资金，{key}）', { sell: actions.sell, key: keys.sell })} aria-label=${t('出售，获得 {sell} 资金', { sell: actions.sell })} aria-keyshortcuts=${keys.sell}>
-      <${PlateIcon} sprite="icon_sell" glyph="sell" tone="sell" />
-      <span class="uframe__label">${t('出售[{key}]', { key: keys.sell })}</span>
+    ${actions.sell != null ? html`<button type="button" class="uframe__btn ${actions.destroy ? 'uframe__btn--destroy' : 'uframe__btn--sell'}" disabled=${busy} onPointerDown=${stop}
+        onClick=${(e) => { stop(e); (actions.destroy ? onDestroy : onSell)?.(); }} title=${actions.destroy ? t('出售装备（+{sell} 资金）', { sell: actions.sell }) : t('出售（+{sell} 资金，{key}）', { sell: actions.sell, key: keys.sell })} aria-label=${t('出售，获得 {sell} 资金', { sell: actions.sell })} aria-keyshortcuts=${actions.destroy ? undefined : keys.sell}>
+      <${PlateIcon} sprite=${actions.destroy ? 'icon_destory' : 'icon_sell'} glyph=${actions.destroy ? 'trash' : 'sell'} tone="sell" />
+      <span class="uframe__label">${actions.destroy ? t('出售') : t('出售[{key}]', { key: keys.sell })}</span>
       <${HexBadge} value=${`+${actions.sell}`} tone="gold" size="sm" class="uframe__price" />
-    </button>` : null}
-    ${actions.destroy ? html`<button type="button" class=${cx('uframe__btn', 'uframe__btn--destroy')} disabled=${busy} onPointerDown=${stop}
-        onClick=${(e) => { stop(e); onDestroy?.(); }} title=${t('销毁道具')} aria-label=${t('销毁')}>
-      <${PlateIcon} sprite="icon_destory" glyph="trash" tone="destroy" />
-      <span class="uframe__label">${t('销毁')}</span>
     </button>` : null}
   </div>`;
 }
@@ -139,16 +134,14 @@ export function tempRowFrame(a, b, { labelW = 0, gap = 8, vw = Infinity } = {}) 
 }
 
 /**
- * What the temp row's label says will happen to its pieces (server/match/player/basics.js tempDue): a piece is resolved
- * at the end of the first prep in which the player can act on it. Not ready (or outside PREP): at the end of this / the
- * coming prep, and 准备就绪 waits for the row to be cleared. Ready in PREP: Ready is refused while the row holds pieces,
- * so whatever lies there arrived after it — kept through the NEXT prep (cancelling Ready makes it due at this one).
+ * 非装备暂存沿用休整末清理规则；已就绪后进入的单位保留到下次休整，取消准备后在本次休整末处理。
+ * 装备溢出的就绪销毁警示由 TempRowNotice 单独展示。
  * @param {boolean} ready m.private ready (during PREP)
  */
 export function tempRowRule(ready) {
   return ready
     ? t('已准备就绪后进入的单位保留到下个休整期，届时仍在此处的将被销毁（取消准备则在本休整期结束时销毁）')
-    : t('放入整备区或战场、配发或使用后才能准备；休整期结束时仍在此处的将被销毁');
+    : t('非装备单位须放入整备区或战场、或使用后才能准备；休整期结束时仍在此处的非装备单位将被销毁');
 }
 
 /**
@@ -166,6 +159,7 @@ export function TempRowNotice({ view, count, items = 0, label = true, ready = fa
   if (!f) return null;
   const pts = f.quad.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
   const pad = rem * 0.1;
+  const nonItems = Math.max(0, count - items);
   const style = f.side === 'left' ? `left:${(f.left - pad).toFixed(1)}px;top:${f.y.toFixed(1)}px` : `left:${(f.right + pad).toFixed(1)}px;top:${f.y.toFixed(1)}px`;
   return html`<div class=${equipHand ? 'tempnote tempnote--equipment' : 'tempnote'} aria-hidden="false" data-testid="temp-notice">
     ${!equipHand ? html`<svg class="tempnote__frame" aria-hidden="true"><polygon points=${pts} /></svg>` : null}
@@ -173,8 +167,11 @@ export function TempRowNotice({ view, count, items = 0, label = true, ready = fa
       <b class="tempnote__title">${equipHand ? t('装备区') : html`<${Icon} name="warn" />`}${equipHand ? null : items > 0 && items === count
         ? tParts('临时整备区 {n} 件道具待处理', { n: html`<span class="num">${count}</span>`, count })
         : tParts('临时整备区 {n} 个单位待处理', { n: html`<span class="num">${count}</span>`, count })}</b>
-      ${equipHand ? (count > 0 ? html`<span class="tempnote__rule">${t('暂存 {count} 个单位：{rule}', { count, rule: t('有空位时自动移入；休整期结束时仍在暂存的单位将被销毁') })}</span>` : null)
-        : html`<span class="tempnote__rule">${tempRowRule(ready)}</span>`}
+      ${equipHand ? html`<span class="tempnote__rule">${t('准备就绪时将销毁溢出装备，不获得资金；装备区内及已配发的装备保留')}</span>
+        ${items > 0 ? html`<span class="tempnote__rule">${t('暂存 {count} 件溢出装备', { count: items })}</span>` : null}
+        ${nonItems > 0 ? html`<span class="tempnote__rule">${t('暂存 {count} 个非装备单位：{rule}', { count: nonItems, rule: t('请先处理后再准备；有空位时自动移入；休整期结束时仍在暂存的非装备单位将被销毁') })}</span>` : null}`
+        : html`${ready || nonItems > 0 ? html`<span class="tempnote__rule">${tempRowRule(ready)}</span>` : null}
+          ${!ready && items > 0 ? html`<span class="tempnote__rule">${t('准备就绪时将销毁溢出装备，不获得资金（{count} 件）', { count: items })}</span>` : null}`}
     </div>` : null}
   </div>`;
 }

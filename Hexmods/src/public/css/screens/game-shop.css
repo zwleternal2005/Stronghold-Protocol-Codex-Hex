@@ -40,20 +40,21 @@
   display: flex; flex-direction: row; align-items: center; justify-content: center; gap: .08rem;
   width: 1.68rem; min-width: 1.44rem; height: .48rem; padding: 0 .08rem;
   font-size: .105rem; line-height: 1.15; letter-spacing: .06em; text-align: center; color: var(--text-md);
-  background: rgba(8, 11, 10, .78); border: 2px solid var(--mint-500); box-shadow: 0 .04rem .14rem rgba(0, 0, 0, .45);
+  background: rgba(8, 11, 10, .78); background: color-mix(in srgb, var(--bg-ink) 78%, transparent);
+  border: 2px solid var(--mint-500); box-shadow: 0 .04rem .14rem rgba(0, 0, 0, .45);
   cursor: pointer; transition: background var(--t-fast), border-color var(--t-fast);
 }
-.shopbar__remain:hover:not(:disabled) { background: color-mix(in srgb, var(--mint-500) 14%, rgba(8, 11, 10, .9)); }
+.shopbar__remain:hover:not(:disabled) { background: rgba(8, 11, 10, .9); background: color-mix(in srgb, var(--mint-500) 14%, color-mix(in srgb, var(--bg-ink) 90%, transparent)); }
 .shopbar__remain:disabled { cursor: default; }
 .shopbar__remain b { color: var(--mint-400); font-size: max(.2rem, 12px); line-height: 1; margin: 0; font-variant-numeric: tabular-nums; }
 .toolbtn {
   --tb: var(--ice);
   display: flex; align-items: center; gap: .08rem; height: .48rem; padding: 0 .14rem 0 .08rem;
-  background: rgba(8, 11, 10, .9); border: 2px solid var(--tb); color: var(--tb); font-size: .19rem; font-weight: 700; letter-spacing: .1em;
+  background: rgba(8, 11, 10, .90); background: color-mix(in srgb, var(--bg-ink) 90%, transparent); border: 2px solid var(--tb); color: var(--tb); font-size: .19rem; font-weight: 700; letter-spacing: .1em;
   box-shadow: 0 .04rem .14rem rgba(0, 0, 0, .45);
   transition: background var(--t-fast), box-shadow var(--t-fast), transform var(--t-fast);
 }
-.toolbtn:hover:not(:disabled) { background: rgba(8, 11, 10, .9); background: color-mix(in srgb, var(--tb) 16%, rgba(8, 11, 10, .9)); box-shadow: 0 0 .18rem transparent; box-shadow: 0 0 .18rem color-mix(in srgb, var(--tb) 40%, transparent); }
+.toolbtn:hover:not(:disabled) { background: rgba(8, 11, 10, .90); background: color-mix(in srgb, var(--bg-ink) 90%, transparent); background: color-mix(in srgb, var(--tb) 16%, color-mix(in srgb, var(--bg-ink) 90%, transparent)); box-shadow: 0 0 .18rem transparent; box-shadow: 0 0 .18rem color-mix(in srgb, var(--tb) 40%, transparent); }
 .toolbtn:active:not(:disabled) { transform: translateY(1px); }
 .toolbtn:disabled { --tb: var(--line-3); color: var(--text-dim); cursor: not-allowed; }
 .toolbtn__img { width: .34rem; height: .34rem; object-fit: contain; }
@@ -75,8 +76,9 @@
 .toolbtn__free.is-on { color: var(--mint-400); }
 .toolbtn .hex { --hex-h: .26rem; }
 
-/* 四块工具栏 A v2：仅接管原生 compact 网格；字体继承游戏，尺寸随根字号等比变化。 */
-.shopbar .shopbar__tools.shopbar__tools--compact {
+/* The DOM grid and canvas overlay share the Hex control plates. */
+.shopbar .shopbar__tools.shopbar__tools--compact,
+.shop-webgl--game .shop-webgl__mod-tools {
   --compact-divisor: 1;
   --compact-w: calc(1.58rem / var(--compact-divisor));
   --compact-h: calc(.64rem / var(--compact-divisor));
@@ -84,36 +86,42 @@
   --compact-mint: #4fd6a8;
   --compact-ice: #8ec8f0;
   --compact-amber: #e2b04a;
+  --compact-violet: #a78bfa;
   --compact-ink: #e8f7f1;
   --compact-dim: #9db3ab;
   --compact-line: rgba(255, 255, 255, .1);
   --compact-plate: linear-gradient(180deg, rgba(12, 20, 24, .95), rgba(6, 11, 14, .97));
   --compact-shadow: 0 calc(.08rem / var(--compact-divisor)) calc(.2rem / var(--compact-divisor)) calc(-.12rem / var(--compact-divisor)) rgba(0, 0, 0, .9), inset 0 calc(.01rem / var(--compact-divisor)) 0 rgba(255, 255, 255, .05);
+}
+
+.shopbar .shopbar__tools.shopbar__tools--compact {
   position: relative; inset: auto; transform: none;
-  display: grid; grid-template-columns: repeat(2, var(--compact-w));
+  display: grid; grid-template-columns: repeat(3, var(--compact-w));
   grid-template-rows: repeat(2, var(--compact-h)); grid-auto-flow: row;
   align-items: stretch; justify-items: stretch; justify-content: end;
   gap: var(--compact-gap); width: max-content; max-width: none;
   margin: 0 0 var(--compact-gap); padding: 0;
   background: none; border: 0; box-shadow: none; pointer-events: none;
 }
-/* 四个直属格固定占位：无指令时左上格仍存在，不绘制空卡。 */
+/* 四个直属格固定占位：无指令时左上格仍存在，不绘制空卡。
+   转职商店占最左一列的下格（指令列之左），其余四块整体右移一格，块间仍是同一个等比网格。 */
 .shopbar .shopbar__tools.shopbar__tools--compact > .shopbar__command {
   position: relative; inset: auto; transform: none; visibility: visible;
-  display: block; grid-column: 1; grid-row: 1;
+  display: block; grid-column: 2; grid-row: 1;
   box-sizing: border-box; width: var(--compact-w); height: var(--compact-h);
   min-width: 0; min-height: 0; margin: 0; padding: 0;
   background: none; border: 0; box-shadow: none; pointer-events: none;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact > .shopbar__remain { grid-column: 2; grid-row: 1; }
-.shopbar .shopbar__tools.shopbar__tools--compact > .toolbtn--ice { grid-column: 1; grid-row: 2; }
-.shopbar .shopbar__tools.shopbar__tools--compact > .toolbtn--amber { grid-column: 2; grid-row: 2; }
-.shopbar .shopbar__tools.shopbar__tools--compact > .shopbar__command > .tt-anchor {
+.shopbar .shopbar__tools.shopbar__tools--compact > .shopbar__remain { grid-column: 3; grid-row: 1; }
+.shopbar .shopbar__tools.shopbar__tools--compact > .toolbtn--morph { grid-column: 1; grid-row: 2; }
+.shopbar .shopbar__tools.shopbar__tools--compact > .toolbtn--ice { grid-column: 2; grid-row: 2; }
+.shopbar .shopbar__tools.shopbar__tools--compact > .toolbtn--amber { grid-column: 3; grid-row: 2; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) > .shopbar__command > .tt-anchor {
   display: flex; box-sizing: border-box; width: 100%; height: 100%;
   min-width: 0; min-height: 0; pointer-events: auto;
 }
 /* 覆盖旧按钮基础样式；规程主题贴图的额外优先级保护见 game-reghud.css。 */
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn {
   --tb: var(--compact-ice);
   position: relative; inset: auto; transform: none; visibility: visible;
   display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
@@ -131,16 +139,17 @@
   cursor: pointer; touch-action: manipulation; pointer-events: auto;
   transition: transform .15s ease-out, border-color .15s ease-out, box-shadow .15s ease-out, filter .15s ease-out;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn--amber { --tb: var(--compact-amber); }
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command { --tb: var(--compact-mint); touch-action: none; cursor: grab; }
-.shopbar .shopbar__tools.shopbar__tools--compact::before,
-.shopbar .shopbar__tools.shopbar__tools--compact::after,
-.shopbar .shopbar__tools.shopbar__tools--compact > .shopbar__command::before,
-.shopbar .shopbar__tools.shopbar__tools--compact > .shopbar__command::after,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn::before,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn::after { content: none; }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__face,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__avatar {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn--amber { --tb: var(--compact-amber); }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn--morph { --tb: var(--compact-violet); }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command { --tb: var(--compact-mint); touch-action: none; cursor: grab; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools)::before,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools)::after,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) > .shopbar__command::before,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) > .shopbar__command::after,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn::before,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn::after { content: none; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__face,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__avatar {
   position: static; inset: auto; transform: none; display: grid; place-items: center; flex: none;
   box-sizing: border-box; width: calc(.26rem / var(--compact-divisor)); height: calc(.26rem / var(--compact-divisor));
   margin: 0; padding: 0; border-radius: 50%; overflow: hidden;
@@ -149,51 +158,51 @@
   background: radial-gradient(circle at 50% 38%, color-mix(in srgb, var(--tb) 28%, transparent), rgba(255, 255, 255, .03) 76%);
   color: var(--tb); opacity: 1; visibility: visible;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__face .icon,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__face > svg {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__face .icon,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__face > svg {
   position: static; inset: auto; transform: none; display: block; flex: none;
   width: calc(.14rem / var(--compact-divisor)); height: calc(.14rem / var(--compact-divisor));
   color: var(--tb); fill: currentColor; opacity: 1; visibility: visible; filter: none;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__avatar > .bandicon,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__avatar img,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__face img {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__avatar > .bandicon,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__avatar img,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__face img {
   position: static; inset: auto; transform: none; display: block;
   box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none;
   object-fit: cover; opacity: 1; visibility: visible; filter: none;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__avatar .bandicon__txt {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__avatar .bandicon__txt {
   font-family: inherit; font-size: calc(.13rem / var(--compact-divisor)); line-height: 1; color: var(--tb);
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__body,
-.shopbar .shopbar__tools.shopbar__tools--compact .remain__body,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__text {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__body,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .remain__body,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__text {
   position: static; inset: auto; transform: none; display: flex; flex-direction: column;
   justify-content: center; flex: 1; min-width: 0; gap: calc(.01rem / var(--compact-divisor));
   margin: 0; padding: 0; text-align: left;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__lbl,
-.shopbar .shopbar__tools.shopbar__tools--compact .remain__lbl,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__text > b {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__lbl,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .remain__lbl,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__text > b {
   position: static; inset: auto; transform: none; display: block; margin: 0; padding: 0;
   font-family: inherit; font-size: calc(.135rem / var(--compact-divisor)); font-weight: 600;
   line-height: 1.15; letter-spacing: 0; color: var(--compact-ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__note,
-.shopbar .shopbar__tools.shopbar__tools--compact .remain__sub,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__text > small {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__note,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .remain__sub,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__text > small {
   position: static; inset: auto; transform: none; display: block; max-width: 100%; margin: 0; padding: 0;
   font-family: inherit; font-size: calc(.085rem / var(--compact-divisor)); font-weight: 400; font-style: normal;
   line-height: 1.2; letter-spacing: 0; background: none; color: var(--compact-dim);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__note.is-on,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__note b { color: var(--compact-mint); }
-.shopbar .shopbar__tools.shopbar__tools--compact .remain__sub.is-poor { color: #ff7a6b; }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__value,
-.shopbar .shopbar__tools.shopbar__tools--compact .remain__val,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__count {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__note.is-on,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__note b { color: var(--compact-mint); }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .remain__sub.is-poor { color: #ff7a6b; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__value,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .remain__val,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__count {
   position: static; inset: auto; transform: none; display: grid; place-items: center; flex: none;
   box-sizing: border-box; min-width: calc(.24rem / var(--compact-divisor));
   height: calc(.24rem / var(--compact-divisor)); margin: 0; padding: 0 calc(.04rem / var(--compact-divisor));
@@ -202,46 +211,46 @@
   line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command__count { font-size: calc(.115rem / var(--compact-divisor)); }
-.shopbar .shopbar__tools.shopbar__tools--compact .remain__val.t-orange { background: var(--compact-amber); color: #20160a; }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn kbd,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn__ticon { display: none; }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn--ice.is-on {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command__count { font-size: calc(.115rem / var(--compact-divisor)); }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .remain__val.t-orange { background: var(--compact-amber); color: #20160a; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn kbd,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn__ticon { display: none; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn--ice.is-on {
   background: var(--compact-plate); color: var(--compact-ink);
   border-left-color: var(--tb); box-shadow: var(--compact-shadow), inset 0 0 0 calc(.01rem / var(--compact-divisor)) var(--tb);
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn--ice.is-on .toolbtn__face,
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command.is-dragging .band-command__avatar {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn--ice.is-on .toolbtn__face,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command.is-dragging .band-command__avatar {
   box-shadow: 0 0 0 calc(.02rem / var(--compact-divisor)) color-mix(in srgb, var(--tb) 45%, transparent);
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn:hover:not(:disabled):not([aria-disabled="true"]):not(.is-unavailable) {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn:hover:not(:disabled):not([aria-disabled="true"]):not(.is-unavailable) {
   transform: translateY(calc(-.01rem / var(--compact-divisor)));
   border-color: rgba(255, 255, 255, .2); border-left-color: var(--tb);
   background: var(--compact-plate); color: var(--compact-ink); filter: none;
   box-shadow: 0 calc(.12rem / var(--compact-divisor)) calc(.24rem / var(--compact-divisor)) calc(-.12rem / var(--compact-divisor)) rgba(0, 0, 0, .95), inset 0 calc(.01rem / var(--compact-divisor)) 0 rgba(255, 255, 255, .09);
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn:active:not(:disabled):not([aria-disabled="true"]):not(.is-unavailable) { transform: none; }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn:focus-visible {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn:active:not(:disabled):not([aria-disabled="true"]):not(.is-unavailable) { transform: none; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn:focus-visible {
   outline: calc(.02rem / var(--compact-divisor)) solid var(--tb); outline-offset: calc(.02rem / var(--compact-divisor));
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn:disabled,
-.shopbar .shopbar__tools.shopbar__tools--compact .toolbtn:is([aria-disabled="true"], .is-unavailable):not(.is-passive) {
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn:disabled,
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn:is([aria-disabled="true"], .is-unavailable):not(.is-passive) {
   transform: none; cursor: not-allowed; opacity: 1; filter: grayscale(.45) brightness(.76);
   background: var(--compact-plate); color: var(--compact-ink); box-shadow: var(--compact-shadow);
 }
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command.is-passive { cursor: help; }
-.shopbar .shopbar__tools.shopbar__tools--compact .band-command.is-dragging { cursor: grabbing; border-color: var(--tb); }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command.is-passive { cursor: help; }
+:is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .band-command.is-dragging { cursor: grabbing; border-color: var(--tb); }
 @media (prefers-reduced-motion: reduce) {
-  .shopbar .shopbar__tools.shopbar__tools--compact .toolbtn,
-  .shopbar .shopbar__tools.shopbar__tools--compact .toolbtn * {
+  :is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn,
+  :is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn * {
     animation: none !important; transition: none !important;
   }
-  .shopbar .shopbar__tools.shopbar__tools--compact .toolbtn { transform: none !important; }
+  :is(.shopbar .shopbar__tools.shopbar__tools--compact, .shop-webgl--game .shop-webgl__mod-tools) .toolbtn { transform: none !important; }
 }
 
 .shopbar__row {
   position: relative; display: flex; align-items: stretch; gap: .08rem; padding: .1rem;
-  background: linear-gradient(180deg, rgba(14, 19, 17, .94), rgba(8, 11, 10, .97));
+  background: linear-gradient(180deg, rgba(14, 19, 17, .94), rgba(8, 11, 10, .97)); background: linear-gradient(180deg, rgba(14, 19, 17, .94), color-mix(in srgb, var(--bg-ink) 97%, transparent));
   border: 1px solid var(--line-2); border-top: 2px solid var(--mint-700);
   box-shadow: 0 -.04rem .3rem rgba(0, 0, 0, .55);
 }
@@ -278,7 +287,7 @@
 .lvcard.is-disabled { background: linear-gradient(180deg, #3a4a44, #2a3531); color: #8fa59c; cursor: not-allowed; }
 .lvcard.is-disabled .lvcard__frame { border-color: rgba(143, 165, 156, .5); }
 .lvcard.is-disabled .lvcard__frame::before, .lvcard.is-disabled .lvcard__frame::after { border-color: #8fa59c; }
-.lvcard.is-max { background: linear-gradient(180deg, #d9b24a, #a07a1c); color: #1d1400; cursor: default; filter: none; }
+.lvcard.is-max { background: linear-gradient(180deg, #d9b24a, #a07a1c); color: #1d1400; cursor: var(--sp-cursor-default, default); filter: none; }
 
 /* ---- operator / item card ---- */
 /* A tap anywhere on a card is the card's tap (no ⓘ corner — user playtest #6 item 10); the 确认购买 strip takes no
@@ -288,7 +297,7 @@
   --tc: var(--tier-1);
   position: relative; width: 1.56rem; height: 2.24rem; padding: 0; overflow: hidden; text-align: left;
   display: flex; flex-direction: column; justify-content: flex-end;
-  background: #151a18; border: 1px solid rgba(78, 216, 175, .35);
+  background: #151a18; border: 1px solid rgba(78, 216, 175, .35); border: 1px solid color-mix(in srgb, var(--mint-500) 35%, transparent);
   transition: transform var(--t-fast) var(--ease-out), border-color var(--t-fast), box-shadow var(--t-fast);
 }
 .scard--t1 { --tc: var(--tier-1); } .scard--t2 { --tc: var(--tier-2); } .scard--t3 { --tc: var(--tier-3); }
@@ -308,7 +317,7 @@
 .scard__pips { display: flex; gap: .03rem; padding: .03rem .04rem; background: rgba(0, 0, 0, .6); }
 .scard__pips i { width: .07rem; height: .07rem; border: 1px solid var(--gold); transform: rotate(45deg); }
 .scard__pips i.on { background: var(--gold); }
-.scard__body { position: relative; z-index: 2; display: flex; flex-direction: column; gap: .03rem; padding: .3rem .08rem .08rem; background: linear-gradient(0deg, rgba(8, 11, 10, .98) 60%, transparent); }
+.scard__body { position: relative; z-index: 2; display: flex; flex-direction: column; gap: .03rem; padding: .3rem .08rem .08rem; background: linear-gradient(0deg, rgba(8, 11, 10, .98) 60%, transparent); background: linear-gradient(0deg, color-mix(in srgb, var(--bg-ink) 98%, transparent) 60%, transparent); }
 /* the loadout's skill (DESIGN §16) above the name; mint frame = not the default skill */
 .scard__skill { position: absolute; right: .07rem; top: -.02rem; width: .3rem; height: .3rem; display: grid; place-items: center;
   background: #0a0d0c; border: 1px solid var(--line-3); box-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
@@ -316,7 +325,7 @@
 .scard__skill .icon { width: .18rem; height: .18rem; color: var(--gold); }
 /* a chosen skill without an icon in the asset manifest: its slot letter */
 .scard__sglyph { font-family: var(--font-display); font-size: .13rem; font-weight: 700; letter-spacing: .02em; color: var(--mint-400); }
-.scard__skill.is-custom { border-color: var(--mint-400); box-shadow: 0 0 0 1px var(--mint-500), 0 0 .08rem rgba(23, 249, 183, .5); }
+.scard__skill.is-custom { border-color: var(--mint-400); box-shadow: 0 0 0 1px var(--mint-500), 0 0 .08rem rgba(23, 249, 183, .50); box-shadow: 0 0 0 1px var(--mint-500), 0 0 .08rem color-mix(in srgb, var(--mint-glow) 50%, transparent); }
 .scard__skill.is-custom::after { content: ''; position: absolute; right: -.04rem; top: -.04rem; width: .08rem; height: .08rem; background: var(--mint-400); transform: rotate(45deg); }
 .scard__mod { position: absolute; right: 100%; bottom: 0; margin-right: .03rem; display: flex; align-items: center; gap: .02rem; font-family: var(--font-display); font-size: .1rem; line-height: 1.4; padding: 0 .04rem; background: rgba(0, 0, 0, .75); color: var(--gold-2); white-space: nowrap; }
 /* the official module type icon (local-client art, DESIGN §13); the type text stays beside it */
@@ -351,7 +360,7 @@
 /* 0.2.0 自选编队: a DIY slot the player filled — the card is its operator, only in this player's shop (ui/shopBar.js) */
 .scard__diy { position: absolute; z-index: 3; left: 0; top: .38rem; font-size: .12rem; font-weight: 700; padding: .01rem .06rem;
   background: var(--mint-500); color: var(--text-on-mint); letter-spacing: .08em; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
-.scard:not(.is-disabled):not(.scard--sold):hover { transform: translateY(-.08rem); border-color: var(--mint-400); box-shadow: 0 0 0 1px var(--mint-400), 0 .1rem .24rem rgba(23, 249, 183, .22); }
+.scard:not(.is-disabled):not(.scard--sold):hover { transform: translateY(-.08rem); border-color: var(--mint-400); box-shadow: 0 0 0 1px var(--mint-400), 0 .1rem .24rem rgba(23, 249, 183, .22); box-shadow: 0 0 0 1px var(--mint-400), 0 .1rem .24rem color-mix(in srgb, var(--mint-glow) 22%, transparent); }
 .scard:not(.is-disabled):not(.scard--sold):active { transform: translateY(-.04rem); }
 .scard.is-disabled { cursor: not-allowed; }
 .shopbar.is-locked .scard:not(.scard--sold) { cursor: help; } /* not editable: a tap opens the detail */
@@ -368,11 +377,11 @@
 .scard__itemart img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 .04rem .08rem #000); }
 .scard__itemart .icon { width: .6rem; height: .6rem; color: var(--gold-2); }
 .scard__idesc { font-size: .12rem; line-height: 1.45; color: var(--text-lo); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.scard--sold { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .02) 0 .08rem, transparent .08rem .16rem), rgba(8, 11, 10, .75); border: 1px dashed var(--line-2); justify-content: center; align-items: center; }
+.scard--sold { background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .02) 0 .08rem, transparent .08rem .16rem), rgba(8, 11, 10, .75); background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .02) 0 .08rem, transparent .08rem .16rem), color-mix(in srgb, var(--bg-ink) 75%, transparent); border: 1px dashed var(--line-2); justify-content: center; align-items: center; }
 .scard__soldtxt { display: flex; flex-direction: column; align-items: center; gap: .02rem; font-size: .16rem; color: var(--text-dim); }
 /* a slot the 调度中心's upgrade opened and nothing filled yet (ui/shopBar.js EmptyCard, also .scard--sold): the bare frame — no hatching,
    no SOLD OUT text */
-.scard--sold.scard--empty { background: rgba(8, 11, 10, .4); border-color: var(--line); }
+.scard--sold.scard--empty { background: rgba(8, 11, 10, .40); background: color-mix(in srgb, var(--bg-ink) 40%, transparent); border-color: var(--line); }
 /* The official empty card on a 盟约 card (§37.238, ui/shopBar.js EmptyArt): the official card's box keeps its proportions,
    as wide as the card and centred, the empty card on it as on a 规程 card; our hatching, dashed frame and SOLD OUT text
    step aside. */
@@ -403,7 +412,7 @@
 .coin-glyph { fill: var(--gold); }
 
 /* collapsed tab */
-.shopbar-tab { position: absolute; right: .26rem; bottom: .2rem; display: flex; align-items: center; gap: .1rem; padding: .08rem; background: rgba(8, 11, 10, .92); border: 1px solid var(--line-2); border-top: 2px solid var(--mint-700); }
+.shopbar-tab { position: absolute; right: .26rem; bottom: .2rem; display: flex; align-items: center; gap: .1rem; padding: .08rem; background: rgba(8, 11, 10, .92); background: color-mix(in srgb, var(--bg-ink) 92%, transparent); border: 1px solid var(--line-2); border-top: 2px solid var(--mint-700); }
 .shopbar-tab__funds { display: flex; align-items: center; gap: .06rem; padding: 0 .1rem; }
 .shopbar-tab__funds .coin-glyph { width: .26rem; height: .26rem; }
 .shopbar-tab__funds b { font-size: .28rem; }
@@ -412,20 +421,31 @@
 
 /* (no drag-to-sell zone: selling is the underframe's 出售 +N button — research 09 §5) */
 
-/* ---- merge reward (inline: replaces the operator cards) ---- */
-.shopbar__reward { display: flex; gap: .08rem; padding: 0 .08rem 0 0; position: relative; animation: pop-in var(--t-slow) var(--ease-out); }
+/* ---- merge reward (inline: in place of the operator cards and the equipment slot) ---- */
+/* The free pick-one row keeps the shop row's slots (community report 「三合一等给的自选商店卡片会被抬高」): the empty
+   slots' faces in front, the cards in the last operator slots, the header (rwtag) a card's size in the equipment slot's
+   place (shopBar.js RewardCards / rewardFronts), as the canvas shop draws the offer in the normal row. The header never
+   sizes the row (`contain: size`, as the 盟约 funds column, §37.233): it used to be a column 2.38rem tall beside the cards,
+   taller than either shop's cards, and the cards hung from its top — up to .66rem above the shop cards' bottom edge in 规程,
+   whose cluster also grew to its fit scale (useRegFit) on the narrower row. */
+.shopbar__rwfronts { display: flex; gap: .08rem; }
+.shopbar__reward { position: relative; display: flex; gap: .08rem; animation: pop-in var(--t-slow) var(--ease-out); }
 .shopbar__reward::before { content: ''; position: absolute; inset: -.06rem -.04rem; border: 1px solid rgba(255, 198, 0, .55);
   box-shadow: 0 0 .24rem rgba(255, 198, 0, .18), inset 0 0 .3rem rgba(255, 198, 0, .08); pointer-events: none; }
+/* After the cards on screen, first in the DOM (its title names the group). The margin is the equipment slot's padding and
+   dashed edge (.shopbar__item): the row keeps its width. --rw-k scales the type with the card (game-reghud.css). */
 .rwtag {
-  width: .92rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .06rem; padding: .08rem .04rem;
+  --rw-k: 1;
+  order: 1; flex: none; width: 1.56rem; margin-left: calc(.08rem + 1px); contain: size;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(.06rem * var(--rw-k)); padding: calc(.08rem * var(--rw-k)) .06rem;
   background: linear-gradient(180deg, rgba(255, 198, 0, .22), rgba(255, 198, 0, .06)); color: var(--gold); text-align: center;
 }
-.rwtag__icon { width: .34rem; height: .34rem; filter: drop-shadow(0 0 .08rem rgba(255, 198, 0, .6)); }
-.rwtag__title { writing-mode: vertical-rl; font-size: .22rem; font-weight: 900; letter-spacing: .2em; line-height: 1; }
-.rwtag__micro { font-family: var(--font-display); font-size: .09rem; letter-spacing: .14em; opacity: .75; }
-.rwtag__sub { font-size: .12rem; color: var(--text-md); line-height: 1.3; }
+.rwtag__icon { flex: none; width: calc(.34rem * var(--rw-k)); height: calc(.34rem * var(--rw-k)); filter: drop-shadow(0 0 .08rem rgba(255, 198, 0, .6)); }
+.rwtag__title { font-size: calc(.22rem * var(--rw-k)); font-weight: 900; letter-spacing: .06em; line-height: 1.15; overflow-wrap: anywhere; }
+.rwtag__micro { font-family: var(--font-display); font-size: calc(.09rem * var(--rw-k)); letter-spacing: .14em; opacity: .75; }
+.rwtag__sub { font-size: calc(.12rem * var(--rw-k)); color: var(--text-md); line-height: 1.3; }
 .rwtag__more { color: var(--gold); }
-.rwtag__later { display: flex; align-items: center; gap: .02rem; margin-top: .04rem; padding: .02rem .08rem; font-size: .13rem; color: var(--text-lo);
+.rwtag__later { display: flex; align-items: center; gap: .02rem; margin-top: calc(.04rem * var(--rw-k)); padding: .02rem .08rem; font-size: calc(.13rem * var(--rw-k)); color: var(--text-lo);
   background: rgba(0, 0, 0, .35); border: 1px solid var(--line-2); }
 .rwtag__later .icon { width: .12rem; height: .12rem; }
 .rwtag__later:hover { color: var(--text-hi); border-color: var(--line-3); }
@@ -467,3 +487,48 @@
 
 /* [ASSUMED] #692: retain the shop at 70% during the middle deploy level. */
 .gm.is-deploy-partial .shopbar { transform: scale(.7); animation: none; }
+
+/* ── v0.1.6 幸运刷新：刷新按钮的四叶草角标、划掉的原价、错误商店的乱码装饰 ── */
+.toolbtn { position: relative; }
+.toolbtn__lucky {
+  position: absolute; top: .015rem; right: .015rem; z-index: 3;
+  display: inline-flex; align-items: center; gap: .015rem;
+  padding: 0 .035rem; border: .01rem solid #7fe08a; border-radius: .08rem;
+  background: #08210f; color: #b6f6bf; font-size: .09rem; line-height: 1.6; letter-spacing: 0;
+  box-shadow: 0 0 .1rem rgba(96, 226, 128, .55);
+}
+.toolbtn__lucky .clover { width: .13rem; height: .13rem; fill: currentColor; }
+.toolbtn__lucky b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.toolbtn__note.is-lucky { color: #8fe89b; }
+
+/* 精锐化干员：界面显示 3 倍并划掉，实收 2 倍（用户口径）。 */
+.scard__pricetag { display: contents; }
+.scard__strike {
+  position: absolute; z-index: 3; left: 33%; top: .012rem; transform: translateX(-50%);
+  font-size: .12rem; font-weight: 700; color: rgba(232, 238, 234, .78);
+  text-decoration: line-through; text-decoration-color: #ef6a5a; text-decoration-thickness: .014rem;
+  pointer-events: none;
+}
+.scard__strike--reg { top: 6.7%; left: 35%; transform: translate(-50%, -50%); }
+
+/* 错误商店：扫描线与短促错位，只在档位为 glitch 时出现。 */
+.shopbar.is-glitch .shopbar__cluster { position: relative; }
+.shopbar.is-glitch .shopbar__cluster::after {
+  content: ''; position: absolute; inset: 0; z-index: 6; pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(126, 255, 158, .1) 0 .016rem, transparent .016rem .05rem),
+    repeating-linear-gradient(90deg, rgba(255, 110, 160, .06) 0 .06rem, transparent .06rem .3rem);
+  mix-blend-mode: screen;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shopbar.is-glitch .shopbar__cluster::after { animation: shop-glitch-scan 1.4s linear infinite; }
+  .shopbar.is-glitch .shopbar__cluster,
+  .shopbar.is-glitch .shopbar__row { animation: shop-glitch-jitter 2.6s steps(1, end) infinite; }
+}
+@keyframes shop-glitch-scan { from { background-position: 0 0, 0 0; } to { background-position: 0 .3rem, .18rem 0; } }
+@keyframes shop-glitch-jitter {
+  0%, 91%, 100% { transform: none; filter: none; }
+  92% { transform: translateX(.02rem); filter: hue-rotate(16deg) saturate(1.25); }
+  95% { transform: translateX(-.025rem); filter: hue-rotate(-14deg); }
+  98% { transform: translateX(.012rem); filter: none; }
+}

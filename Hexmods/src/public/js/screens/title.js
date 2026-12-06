@@ -317,6 +317,10 @@ export function TitleScreen() {
       </div>
       <div class="title-assets">
         <${ResourceManagerButton} />
+        ${regStart ? html`<div class="title-client-downloads">
+          <a href="https://pan.quark.cn/s/2a78f8791d4c" target="_blank" rel="noopener noreferrer">下载本地PC端</a>
+          <a href="https://pan.quark.cn/s/3ced06244e8d" target="_blank" rel="noopener noreferrer">下载本地安卓端</a>
+        </div>` : null}
       </div>
     </main>
 

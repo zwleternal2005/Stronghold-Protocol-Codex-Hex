@@ -20,6 +20,14 @@ const EMPTY = Object.freeze({});
 const NO_MUL = Object.freeze({ atk: 1, def: 1, hp: 1 });
 /** Aggregates can overflow (huge stacked *Mul mods → Infinity) — fall back to `d` so no stat is ever non-finite. */
 const fin = (v, d) => (Number.isFinite(v) ? v : d);
+/**
+ * 0.2.0 无尽叠层：`Πmul` 超过 double 上限（1.8e308）时 `fin` 会把整条属性打回基础值——层数叠得越高，
+ * ATK 反而掉回几百，玩家看到的就是「数值很高却丢伤害」。这里按「该乘出来的值」的符号饱和到安全上限，
+ * 而不是复位：正溢出钳到 `STAT_CEIL`，负溢出钳到 `-STAT_CEIL`，NaN（0 × Infinity 一类）仍回退基础值。
+ * `STAT_CEIL` 远低于 `Number.MAX_VALUE`，后续任何一次乘法/加法都不会再变 Infinity，也不会出现 NaN。
+ */
+const STAT_CEIL = 1e300;
+const sat = (v, d) => (v === Infinity ? STAT_CEIL : v === -Infinity ? -STAT_CEIL : Number.isFinite(v) ? v : d);
 
 export class Unit {
   /**
@@ -149,12 +157,12 @@ export class Unit {
     const b = this.base;
     const cm = this.cultMul || NO_MUL;
     const bHp = fin(b.maxHp, 1) > 0 ? fin(b.maxHp, 1) : 1;
-    const maxHp = Math.max(1, fin((bHp + a('hpFlat')) * Math.max(0, 1 + a('hpPct')) * m('hpMul') * cm.hp, bHp));
+    const maxHp = Math.max(1, sat((bHp + a('hpFlat')) * Math.max(0, 1 + a('hpPct')) * m('hpMul') * cm.hp, bHp));
     // PRTS 游戏数据基础 属性基本公式 A_f = F_t[(A + D_p)(1 + D_t) + F_p]: `atkFinal` is the 最终加算 (FINAL_ADDITION) —
     // added after the percentages, inside the Πmul (阿戈尔's devoured base ATK, DESIGN §24.7)
-    const atk = Math.max(0, fin(((b.atk + a('atkFlat')) * Math.max(0, 1 + a('atkPct')) + a('atkFinal')) * m('atkMul') * cm.atk, fin(b.atk, 0)));
-    const def = Math.max(0, fin((b.def + a('defFlat')) * Math.max(0, 1 + a('defPct')) * m('defMul') * cm.def, fin(b.def, 0)));
-    const res = clamp(fin((b.res + a('resFlat')) * m('resMul'), fin(b.res, 0)), 0, 100);
+    const atk = Math.max(0, sat(((b.atk + a('atkFlat')) * Math.max(0, 1 + a('atkPct')) + a('atkFinal')) * m('atkMul') * cm.atk, fin(b.atk, 0)));
+    const def = Math.max(0, sat((b.def + a('defFlat')) * Math.max(0, 1 + a('defPct')) * m('defMul') * cm.def, fin(b.def, 0)));
+    const res = clamp(sat((b.res + a('resFlat')) * m('resMul'), fin(b.res, 0)), 0, 100);
     const aspd = clamp(fin(b.aspd + a('aspd'), 100), ASPD_MIN, ASPD_MAX);
     const bBat = fin(b.bat, 1) > 0 ? fin(b.bat, 1) : 1;
     const bat = fin(bBat * Math.max(0.1, 1 + a('batPct')), bBat);
@@ -198,7 +206,7 @@ export class Unit {
       shield,
       flags: flags || EMPTY,
     };
-    s.flags.stun = !!(flags.stun || flags.freeze || flags.sleep || flags.levitate);
+    s.flags.stun = !!(flags.stun || flags.freeze || flags.sleep || flags.levitate || flags.exile);
     // the renderer's pacing hint (server/sim/battle/events.js _emitRateChanges): this unit's own attack interval moved,
     // so a 'rate' event has to go out — set here instead of comparing every unit's stats on every tick
     if (!this._s || Math.abs(this._s.interval - s.interval) > 1e-9) this._rateDirty = true;

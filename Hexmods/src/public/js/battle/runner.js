@@ -34,6 +34,10 @@
 // authoritative (the server is waiting for it); the server takes a duplicate idempotently. A server refusal is final.
 // Solo pause (g.pause, DESIGN §14): while `m.public.paused` is true every local battle clock stands still (no ticks, no
 // reports); on resume the clocks move on by the paused time, like the server's field clock.
+// 局内倍速 (hex mod, setSpeedMul): the player's ×1 / ×2 toggle scales the own battle's clock only — never a 联防 field
+// (the whole team's fight) nor a watched teammate's replica, and never the server's clock or the field meta's base
+// `speed`. The battle is re-anchored at the tick reached so far, so a switch mid-fight neither jumps nor replays; the
+// reports (b.progress / b.result) simply come sooner, and the render engine is paced by the game screen's setLocalFeed.
 // Live leaks (user playtest #3 item 2): every normal field simulated here keeps its counted leaks so far — the settle
 // rule's count (leaked entries with counted !== false, /sim/spec.js battleProgress) — and publishes them as
 // state().leaks { [fieldId]: n } whenever one changes, authoritative or display replica alike; the top bar shows the
@@ -41,7 +45,8 @@
 // enemies still standing (/sim/spec.js uniteLeft; user playtest #6 item 7) as state().uniteLeft { [playerId]: n },
 // published whenever it changes (it falls as the helpers kill them), and its authority reports it as b.progress `left`.
 // Live bond layers (DESIGN §20.15): every battle simulated here keeps the bonds whose layers grew in it (IN_BATTLE gains,
-// Battle.addLayers — normal battles only) as absolute counts per player, published as state().bondLayers
+// Battle.addLayers — whenever the field's layerGainsEnabled flag is on, including a 规程 boss / hidden field) as absolute
+// counts per player, published as state().bondLayers
 // { [playerId]: { [bondId]: n } } (every battle of the round: the own one, the teammates' replicas) whenever one grows;
 // the bond strip of the player on screen — the own one, or a watched teammate's — shows them live (ui/watchBonds.js).
 //
@@ -139,6 +144,8 @@ export const LOST_RESULT_CODES = Object.freeze(['DISCONNECTED', 'OFFLINE', 'TIME
 
 /** Ticks per frame at a speed (same cap as the server pacing: server/match/fields.js maxTicksPerInterval). */
 export const ticksPerFrameCap = (speed) => Math.max(8, Math.ceil((Number(speed) || 2) * 4));
+/** 局内倍速 (hex mod): the multipliers the in-match toggle steps through — the own battle only. */
+export const SPEED_MULS = Object.freeze([1, 2]);
 
 /**
  * What the runner compares between two looks at a 联防 battle (noteUniteLeft) before it reads the leakers' enemies still
@@ -263,6 +270,19 @@ export function createBattleRunner(deps) {
   let lastPool = null;
   /** solo pause: the runner clock's instant when m.public.paused turned true (null while running) */
   let pausedAt = null;
+  /**
+   * 局内倍速 (hex mod): the player's multiplier for their own battle (1 or 2). It scales the local clock only — the
+   * field meta's base `speed`, the server's clock and every report stay as they are. 联防 fields (the whole team's
+   * fight) and a teammate's replica are never sped up.
+   */
+  let speedMul = 1;
+  /** Whether an entry's battle may run at the player's multiplier: the own one, never a watched / 联防 field. */
+  const speedable = (e) => !!e && e.own && !e.watch && e.kind !== 'unite';
+  /** Game seconds per real second this entry runs at (the base speed, times the player's multiplier when it applies). */
+  const effSpeed = (e) => {
+    const base = Number(e?.speed) > 0 ? Number(e.speed) : 2;
+    return speedable(e) ? base * speedMul : base;
+  };
   /** a normal field's leak count (or a battle's bond layers) changed since the last publishState() */
   let leaksDirty = false;
   const stats = { ticks: 0, stepMs: 0, maxFrameMs: 0, catchups: 0, errors: 0, battles: 0, frames: 0 };
@@ -305,7 +325,7 @@ export function createBattleRunner(deps) {
       if (!content || content.cs !== want) throw new Error(`the content set ${want.slice(0, 8)} is not loaded on this page`);
       // a gameplay plugin set runs in the plugin Worker; an official version's set (DESIGN §35.23: data only, no script)
       // runs on this page like the original content — 作战统计 included
-      return deps.loadSim || content.version ? loadSim(content) : { content, cs: want, remote: true };
+      return deps.loadSim || content.hashInput?.vanilla === true ? loadSim(content) : { content, cs: want, remote: true };
     }) : loadSim(null)).catch((err) => { if (simP === p) { simP = null; simCs = null; } throw err; });
     simP = p;
     return p;
@@ -328,7 +348,20 @@ export function createBattleRunner(deps) {
       if (!e.live) continue;
       for (const [pid, m] of Object.entries(e.live)) out[pid] = { ...(out[pid] || {}), ...m };
     }
+    // Temporary totals use this battle's permanent base, never a newer converted settlement view.
+    if (!loading && cur) {
+      for (const [pid, own] of Object.entries(cur.tempLive || {})) {
+        for (const id of Object.keys(own)) {
+          (out[pid] ||= {})[id] = Number(cur.battle.getPlayer(pid)?.bonds?.[id]?.layers) || 0;
+        }
+      }
+    }
     return out;
+  }
+
+  function tempLayerMap() {
+    if (loading || !cur || !cur.tempLive) return {};
+    return Object.fromEntries(Object.entries(cur.tempLive).map(([pid, layers]) => [pid, { ...layers }]));
   }
 
   /**
@@ -342,11 +375,11 @@ export function createBattleRunner(deps) {
 
   function state() {
     const e = cur;
-    if (!e) return loading ? { loading: true, battleId: loading.battleId, fieldId: loading.fieldId, kind: loading.kind, leaks: leakMap(), uniteLeft: uniteLeftMap(), bondLayers: layerMap() } : null;
+    if (!e) return loading ? { loading: true, battleId: loading.battleId, fieldId: loading.fieldId, kind: loading.kind, leaks: leakMap(), uniteLeft: uniteLeftMap(), bondLayers: layerMap(), bondTempLayers: tempLayerMap() } : null;
     return {
       battleId: e.battleId, fieldId: e.fieldId, kind: e.kind, authoritative: e.authoritative, watch: e.watch,
-      done: e.done, own: e.own, members: e.members.slice(), loading: !!loading, speed: e.speed, paused: pausedAt != null,
-      leaks: leakMap(), uniteLeft: uniteLeftMap(), bondLayers: layerMap(),
+      done: e.done, own: e.own, members: e.members.slice(), loading: !!loading, speed: effSpeed(e), speedMul: speedable(e) ? speedMul : 1, paused: pausedAt != null,
+      leaks: leakMap(), uniteLeft: uniteLeftMap(), bondLayers: layerMap(), bondTempLayers: tempLayerMap(),
     };
   }
 
@@ -389,30 +422,43 @@ export function createBattleRunner(deps) {
   /**
    * Re-read an entry's live bond layers (DESIGN §20.15): per player of its spec, the bonds whose layers in the battle's
    * live copy (Battle.addLayers, clamped at BOND_LAYER_CAP like the client's AddBondCount) exceed the spec's start
-   * count. Nothing to do when the battle disables gains (联防, boss rounds).
+   * count. A field with gains disabled (联防, 盟约 boss / hidden) never moves the permanent copy, so it publishes nothing.
    */
   function noteLayers(e) {
     const b = e.battle;
-    if (!b || (b.flags && b.flags.layerGainsEnabled === false) || typeof b.getPlayer !== 'function') return;
+    if (!b || typeof b.getPlayer !== 'function') return;
     let sum = 0;
     let live = null;
+    const temporary = {};
+    const tempGains = e.host?.tempLayersSnapshot?.() || {};
     for (const sp of Array.isArray(e.spec.players) ? e.spec.players : []) {
-      const ps = sp && sp.playerId != null ? b.getPlayer(sp.playerId) : null;
-      if (!ps || !ps.bonds || typeof ps.bonds !== 'object') continue;
-      const start = sp.bonds && typeof sp.bonds === 'object' ? sp.bonds : {};
-      for (const id of Object.keys(ps.bonds)) {
-        const n = Number(ps.bonds[id] && ps.bonds[id].layers) || 0;
-        const from = Number(start[id] && start[id].layers) || 0;
-        if (!(n > from)) continue;
-        sum += n - from;
+      const ps = sp?.playerId != null ? b.getPlayer(sp.playerId) : null;
+      if (!ps?.bonds) continue;
+      const start = sp.bonds || {};
+
+      const ids = new Set([...Object.keys(ps.bonds), ...Object.keys(tempGains[sp.playerId] || {})]);
+      for (const id of ids) {
+        const from = Number(start[id]?.layers) || 0;
+        const permanent = Number(ps.bonds[id]?.layers) || 0;
+        const amount = Number(tempGains[sp.playerId]?.[id]);
+        const temp = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+        if (temp > 0) {
+          if (!temporary[sp.playerId]) temporary[sp.playerId] = {};
+          temporary[sp.playerId][id] = temp;
+        }
+        if (!(permanent > from)) continue;
+        sum += permanent - from;
         if (!live) live = {};
         if (!live[sp.playerId]) live[sp.playerId] = {};
-        live[sp.playerId][id] = n;
+        live[sp.playerId][id] = permanent;
       }
     }
-    if (sum === e.layerSum) return;
+    const mark = JSON.stringify(temporary);
+    if (sum === e.layerSum && mark === e.tempLayerMark) return;
     e.layerSum = sum;
     e.live = live;
+    e.tempLive = temporary;
+    e.tempLayerMark = mark;
     leaksDirty = true;
   }
 
@@ -420,7 +466,7 @@ export function createBattleRunner(deps) {
   function flushLeaks() { if (leaksDirty) publishState(); }
 
   /** Target tick of an entry on its clock. */
-  const targetTick = (e, t) => Math.max(0, Math.floor((((t - e.t0) / 1000) * e.speed) / TICK + 1e-9));
+  const targetTick = (e, t) => Math.max(0, Math.floor((((t - e.t0) / 1000) * effSpeed(e)) / TICK + 1e-9));
 
   /**
    * Step `n` ticks. `sliced` (a catch-up frame, a hidden-tab step): every EV_SLICE ticks the events drained so far go to
@@ -633,12 +679,33 @@ export function createBattleRunner(deps) {
     schedule();
   }
 
+  /**
+   * 局内倍速 (hex mod): the player's multiplier for their own battle (1 or 2; default 1). The clocks are re-anchored at
+   * the tick reached so far, so switching mid-battle neither jumps ahead nor replays the fight; 联防 fields and a
+   * watched teammate's replica keep the base speed. No server message is involved.
+   * @param {number} mul 1 or 2
+   */
+  function setSpeedMul(mul) {
+    const next = Number(mul) >= 2 ? 2 : 1;
+    if (next === speedMul) return;
+    const t = clock();
+    speedMul = next;
+    for (const e of [...entries.values(), ...pending.values()]) {
+      if (e.t0 == null) continue;
+      const ticks = Number(e.battle?.tickCount) || 0;
+      e.t0 = t - ((ticks * TICK) / effSpeed(e)) * 1000;
+    }
+    // the render engine paces its interpolation off the speed the game screen feeds it (screens/game.js setLocalFeed)
+    publishState();
+    schedule();
+  }
+
   /** Advance one entry to its clock (bounded); render it when it is on screen. */
   function advance(e, t, render) {
     if (e.battle.finished) { if (!e.done) finished(e); return; }
     const behind = targetTick(e, t) - (e.battle.tickCount || 0);
     if (behind <= 0) return;
-    const cap = ticksPerFrameCap(e.speed);
+    const cap = ticksPerFrameCap(effSpeed(e));
     const catchingUp = behind > cap * 4;
     if (catchingUp) stats.catchups++;
     const n = Math.min(behind, catchingUp ? CATCHUP_TICKS : cap);
@@ -767,7 +834,7 @@ export function createBattleRunner(deps) {
         existing.elapsed = Number(msg.elapsed) || 0;
       } else if (existing.authoritative && !was) {
         // handover (the partner left): continue from the field's clock and report from now on
-        existing.t0 = clock() - ((Number(msg.elapsed) || 0) / speed) * 1000;
+        existing.t0 = clock() - ((Number(msg.elapsed) || 0) / effSpeed(existing)) * 1000;
         existing.lastProgressAt = -Infinity;
         if (existing.battle.finished) { existing.done = false; finished(existing); }
       }
@@ -801,7 +868,7 @@ export function createBattleRunner(deps) {
       // leaker's enemies still standing (noteUniteLeft)
       leaks: 0, leakMark: '', left: null,
       // live bond layers grown in this battle { [playerId]: { [bondId]: n } } and their total gain (noteLayers)
-      live: null, layerSum: 0,
+      live: null, layerSum: 0, tempLive: null, tempLayerMark: '',
       // state-bearing events of the steps run while the tab was hidden (hold(); delivered by the next rendered frame;
       // heldAt = the game time each was drained at), and whether that backlog overflowed (the next frame re-enters the
       // view from the field meta); the event batches of the current sliced step (stepEntry)
@@ -863,12 +930,12 @@ export function createBattleRunner(deps) {
       e.meter = e.host.meter;
       // host 在首个 tick 前安装同一个采集器；remote reader 只读取已同步的累计快照。
       e.combatMetrics = e.host.combatMetrics || trackCombat(battle);
-      e.t0 = clock() - (e.elapsed / e.speed) * 1000;
+      e.t0 = clock() - (e.elapsed / effSpeed(e)) * 1000;
       if (lastPool) await e.host.syncPool(lastPool.hp, lastPool.acked ? lastPool.acked[e.fieldId] : undefined);
       if (e.endReason) await endBattle(e);
       // silent catch-up to the field's clock before it is shown (a reconnect / observing a running field) — for the view
       // asked for; a superseded authority catches up in the background (advance)
-      while (!battle.finished && e.seq === startSeq && targetTick(e, clock()) - battle.tickCount > ticksPerFrameCap(e.speed)) {
+      while (!battle.finished && e.seq === startSeq && targetTick(e, clock()) - battle.tickCount > ticksPerFrameCap(effSpeed(e))) {
         const n = Math.min(PREPARE_SLICE, targetTick(e, clock()) - battle.tickCount);
         await stepEntry(e, n);
         try { battle.drainEvents(); } catch { /* ignore */ }
@@ -1127,6 +1194,9 @@ export function createBattleRunner(deps) {
     _entries: entries,
     _frame: frame,
     _pump: pump,
+    /** 局内倍速 (hex mod): the player's own-battle multiplier, and its setter (the in-match ×1 / ×2 toggle). */
+    speedMul() { return speedMul; },
+    setSpeedMul,
     onStart, onPool, onEnd, clear, ensureSim, redeliver, setPaused,
     dispose() {
       clear();

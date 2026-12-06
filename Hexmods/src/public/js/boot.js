@@ -1,5 +1,12 @@
 // Static boot diagnostics: CSP allows external scripts, never inline event handlers.
 // i18n-ignore-file: pre-module legacy-browser fallback, as public/index.html.
+(function () {
+  var host = window.location.hostname.toLowerCase().replace(/\.$/, '');
+  var local = host === 'localhost' || host === '[::1]' || /^127(?:\.\d{1,3}){3}$/.test(host);
+  var downloads = document.getElementById('boot-downloads');
+  if (downloads && !local) downloads.hidden = false;
+})();
+
 // Boot diagnostics (plain ES5: runs everywhere). A browser too old for the app says so instead of spinning forever:
     // no ES modules (nomodule below), a module graph that cannot load (e.g. import maps: Safari / iOS < 16.4), or no
     // boot after 9 s.

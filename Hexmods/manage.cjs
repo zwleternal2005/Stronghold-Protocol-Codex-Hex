@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const { spawnSync, spawn } = require('node:child_process');
 const HOME = __dirname;
 const ROOT = path.dirname(HOME);
-const DEFAULT_UPSTREAM = 'C:/Users/zwl/Desktop/Stronghold-Protocol';
+const DEFAULT_UPSTREAM = path.resolve(ROOT, '..', 'Stronghold-Protocol');
 const ROOTS = ['server', 'public', 'shared', 'data', 'packs', 'plugins', 'schemas', 'scripts', 'test', 'tools', 'docs'];
 const FILES = ['package.json', 'package-lock.json', 'LICENSE', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'README.md', 'CHANGELOG.md'];
 const REUSE = ['node_modules', 'public/assets', 'public/fonts'];
@@ -89,7 +89,11 @@ function lock(home, fn) {
   finally { fs.closeSync(fd); fs.unlinkSync(file); }
 }
 function state(home) { return json(path.join(home, 'state.json')); }
-function revision(home, st = state(home)) { return { ...json(safe(home, st.revision + '/revision.json')), dir: safe(home, st.revision) }; }
+function revision(home, st = state(home)) {
+  const dir = safe(home, st.revision);
+  const record = json(path.join(dir, 'revision.json'));
+  return { ...record, upstream: path.resolve(ROOT, record.upstream), mod: path.resolve(ROOT, record.mod), dir };
+}
 function initialize({ home = HOME, upstream = DEFAULT_UPSTREAM, mod = ROOT } = {}) {
   return lock(home, () => {
     if (exists(path.join(home, 'state.json'))) throw Error('已初始化；请使用 update，原有快照不会被覆盖');
@@ -235,11 +239,15 @@ function resolveRuntime({ home = HOME, mode } = {}) {
   // 发布包/搬家后，素材与依赖的目录链接会失效；按游戏根目录内的真实目录自动重建。
   const healed = healReuse(home, dir, r);
   const gameRoot = ROOT;
+  const launcherConfig = path.join(gameRoot, 'launcher', 'content.json');
+  const allowedVersions = exists(launcherConfig) ? json(launcherConfig).allowedVersions : null;
+  const onlyVersion = Array.isArray(allowedVersions) && allowedVersions.length === 1 ? allowedVersions[0] : null;
   return {
     mode,
     cwd: dir,
     entry: path.join(dir, 'server/index.js'),
     env: {
+      ...(onlyVersion ? { SP_VERSIONS: onlyVersion, SP_VERSION_DEFAULT: onlyVersion } : {}),
       SP_LOCAL_PROFILE_DIR: process.env.SP_LOCAL_PROFILE_DIR || path.join(gameRoot, '.local-doctor'),
       ...(mode === 'on' ? { SP_HEX_ANNOUNCEMENTS: process.env.SP_HEX_ANNOUNCEMENTS || path.join(gameRoot, 'launcher', 'announcements.json') } : {}),
     },

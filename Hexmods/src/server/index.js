@@ -48,6 +48,10 @@ import { getBotStrategy, getBotStrategySeats } from './match/botStrategies.js';
 import { noteLlmIgnored, releaseIgnoresExternalAi, validateExternalConfig } from './match/llmGate.js';
 import { ROOT, listenAddress, bindCandidates, serveDirs, makeLogger, parseTrustProxy, assetIndexOptionsFrom, versionsFrom, parseRoomCode } from './http/config.js';
 import { WS_MAX_PAYLOAD, createSessionStack, attachWebSocket } from './http/websocket.js';
+import { attachCloudRelay, verifyCloudServer } from './http/cloudRelay.js';
+import { ChannelChat, loadAnnouncement } from './chat.js';
+import { chatAdminConfig, startChatAdmin } from './http/chatAdmin.js';
+import { createChatModeration } from './chatModeration.js';
 import { siteCsp } from './http/csp.js';
 import { DATA_SHIM_JS, createStaticHandler } from './http/static.js';
 import { createPluginRegistry } from './plugins/registry.js';
@@ -104,7 +108,7 @@ export {
  *   versionVoteMs / versionRetryMs: the version vote's answer window and the guard after a declined or expired vote (tests;
  *   server/lobby.js header "Official versions")
  *   roomCode: a fixed alliance key for every new room (--room-code; four letters or digits — config.js parseRoomCode);
- * @returns {Promise<{ port: number, host: string, url: string, server: http.Server, wss: import('ws').WebSocketServer,
+ * @returns {Promise<{ port: number, host: string, url: string, server: http.Server, wss: import('ws').WebSocketServer | null,
  *                     lobby: import('./lobby.js').Lobby, network: import('./net.js').Network,
  *                     registry: import('./net.js').SessionRegistry, packs: ReturnType<typeof createPluginRegistry>,
  *                     content: import('./plugins/identity.js').VanillaContent, visual: ReturnType<typeof createVisualSets>,
@@ -156,6 +160,12 @@ export async function startServer(opts = {}) {
   // what a room's plugins make of both, and the match hosts a room with gameplay plugins plays in (DESIGN §32.6)
   const versionCfg = versionsFrom(opts, log);
   const versions = createVersionSets({ enabled: versionCfg.enabled, defaultId: versionCfg.default, dataDir, vanilla: content, defaultData: data, log });
+  const cloud = process.env.SP_CLOUD_URL
+    ? await verifyCloudServer(process.env.SP_CLOUD_URL, host, content, versions)
+    : null;
+  if (cloud) log.info(`[cloud] ${cloud.origin}`);
+  const chatConfig = cloud ? null : chatAdminConfig();
+  const announcement = await loadAnnouncement(chatConfig?.announcementFile);
   const policy = createPluginPolicy({ pluginsDir, log });
   const contents = createContentSets({ registry: packs, vanillaData: data, versions, log, maxSets: () => policy.get().maxSets });
   const roomSets = createRoomSets({ registry: packs, visual, contents, policy });
@@ -172,6 +182,8 @@ export async function startServer(opts = {}) {
   log.info(`[versions] enabled: ${versions.ids.map((id) => `${id} (${t(/** @type {any} */ (versionById(id)).label)}${id === versions.defaultId ? ', default' : ''})`).join(', ')}`);
   const simPool = createRoomWorkerPool({ data });
   const { registry, lobby, network } = createSessionStack(opts, { data, log, content, plugins: roomSets, hosts, versions, versionHosts, simPool });
+  if (chatConfig) network.chat = new ChannelChat({ lobby, network, file: chatConfig.announcementFile, announcement });
+  const moderation = chatConfig?.banFile ? await createChatModeration({ lobby, network, banFile: chatConfig.banFile }) : null;
   // Main-thread event-loop delay sampling (server/health/eventLoop.js): opt-in with SP_LOOP_SAMPLE=1, no worker pool involved, and a
   // LOCAL log line per window (`[loop] p50=… p95=… p99=… max=… cpu=… mem=… rooms=… humans=… phase=…`) — deliberately not
   // part of /healthz. This is what tells an operator whether a stall is the rehearsal / battle slice or something else.
@@ -193,8 +205,8 @@ export async function startServer(opts = {}) {
   const serveStatic = createStaticHandler({ publicDir, dataDir, sharedDir, simDir, packsDir, pluginsDir, packs, content, log, assetIndex, views, visual, contents, versions });
   // the plugin studio (DESIGN §32.9): its page and API for this machine and the local network; it watches plugins/ only
   // once it is used (hot reload), and rooms whose host is the author or alone follow a plugin's changes by themselves
-  const studio = opts.studio === false ? null : createStudio({ publicDir, pluginsDir, dataDir, registry: packs, lobby, sessions: registry, log, fetch: opts.fetch });
-  const trustedRuntime = await createTrustedRuntime({registry:packs,log});
+  const studio = cloud || opts.studio === false ? null : createStudio({ publicDir, pluginsDir, dataDir, registry: packs, lobby, sessions: registry, log, fetch: opts.fetch, versions });
+  const trustedRuntime = cloud ? null : await createTrustedRuntime({registry:packs,log});
   lobby.trustedRuntime = trustedRuntime;
   const startedAt = Date.now();
   // The tag is per process (see buildTag): read the browser runtime once, here, not on every /healthz.
@@ -206,13 +218,16 @@ export async function startServer(opts = {}) {
   // 不 await、不阻塞开机；网盘拉不到只是「没检查出来」，标题屏不弹窗。
   const modUpdate = createModUpdateChecker({ log });
   modUpdate.check().catch(() => {});
-  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts, updateCheck: modUpdate }, log, trustProxy: network.opts.trustProxy, studio, trustedRuntime }));
+  const server = http.createServer(createRequestHandler({ serveStatic, csp: process.env.SP_CSP === 'off' ? null : siteCsp(publicDir), health: { startedAt, network, registry, lobby, content, traffic, assetIndex, views, trusted:trustedRuntime?.health, versions, versionHosts, updateCheck: modUpdate, cloudRelay: !!cloud }, log, trustProxy: network.opts.trustProxy, studio, trustedRuntime }));
   server.on('clientError', answerClientError);
-  const wss = attachWebSocket(server, { network, log, traffic });
+  const relay = cloud ? attachCloudRelay(server, cloud) : null;
+  const wss = relay ? null : attachWebSocket(server, { network, log, traffic });
 
   // The address actually bound. The default may fall back to IPv4; the returned host and url follow that.
   let boundHost;
+  let chatAdmin = null;
   try {
+    if (chatConfig?.admin) chatAdmin = await startChatAdmin(chatConfig.admin, network.chat, log, moderation);
     // A host with IPv6 switched off refuses '::'. Fall back to IPv4 rather than not booting. Only the default is
     // retried: an explicit HOST is literal (server/http/config.js bindCandidates).
     let bound = null;
@@ -251,6 +266,7 @@ export async function startServer(opts = {}) {
       await trustedRuntime?.close();
     }
   } catch (e) {
+    await chatAdmin?.close();
     network.close(); // stop heartbeat/sweep timers of the half-built server
     hosts.close();
     versionHosts?.close();
@@ -274,6 +290,7 @@ export async function startServer(opts = {}) {
   async function close() {
     if (closing) return closing;
     closing = (async () => {
+      await chatAdmin?.close();
       try { lobby.shutdown('shutdown'); } catch (e) { log.error('[shutdown] lobby', e); }
       try { hosts.close(); } catch (e) { log.error('[shutdown] match hosts', e); }
       try { versionHosts?.close(); } catch (e) { log.error('[shutdown] version hosts', e); }
@@ -284,12 +301,13 @@ export async function startServer(opts = {}) {
       assetIndex?.close();
       studio?.close();
       await trustedRuntime?.close();
+      relay?.close();
       await new Promise((resolve) => {
         server.close(() => resolve());
         server.closeIdleConnections?.();
         setTimeout(() => { server.closeAllConnections?.(); }, 500).unref();
       });
-      try { wss.close(); } catch { /* ignore */ }
+      try { wss?.close(); } catch { /* ignore */ }
     })();
     return closing;
   }

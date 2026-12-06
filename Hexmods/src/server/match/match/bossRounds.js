@@ -9,10 +9,11 @@ import { PHASE, GEO } from '../../../shared/constants.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
 import { creditedKillsOf } from '../../sim/spec.js';
 import { buildBossWave, bountySpawns } from '../waves.js';
-import { pairPlayers, bossPairSalt, bossPoolHp, SharedBossPool, CreditPool, hiddenEligible, BOSS_HIT_STEPS } from '../finalAssault.js';
+import { pairPlayers, bossPairSalt, bossPoolHp, SharedBossPool, CreditPool, hiddenEligible, BOSS_HIT_STEPS, bossLayerGainsEnabled } from '../finalAssault.js';
 import { cleanLeaderOps, syncFieldLeaderOps, leaderTopRows } from '../leaderRank.js';
 import { FieldRunner, HeadlessPacer, syntheticResult, BOSS_SILENCE_MS, CATCHUP_TICKS_PER_INTERVAL } from '../fields.js';
-import { FLOW_TICKER_PRIORITY, BOSS_CLOCK_MS, DELAYS } from './common.js';
+import { FLOW_TICKER_PRIORITY, BOSS_CLOCK_MS, DELAYS, applyTempLayers, commitBattleLayerGains } from './common.js';
+import { endlessKindAt, endlessScale, endlessPoolMul, endlessDamageTaken, advanceEndless } from '../endless.js';
 
 /** b.pool broadcasts at most this often (ms). */
 const POOL_MIN_GAP_MS = 250;
@@ -45,11 +46,14 @@ export class MatchBoss {
     this.lastResults = new Map();
     if (!hidden) this._openTeamLp();
     const bossId = hidden ? this.hiddenBossId : this.bossId;
+    // 无尽 Boss 战：血池随「每波」与「每次隐秘核心」成长（基础公式与主流程一致）
+    const endlessKind = endlessKindAt(this.endless, this.round);
+    const endlessMul = endlessKind ? endlessPoolMul(this.endless) : 1;
     // BOSS_HIT tickers ("对敌方领袖造成的伤害超过20% / 50% / 80%"): the player's damage to THIS leader over its pool —
     // the pool's own per-player tally, one pool per boss round. stats.bossDamage (the result's 领袖伤害) adds up both
     // rounds, so it would credit the Final Assault's damage to the hidden leader ("隐藏boss还没打就出了50%播报").
     const hitSteps = new Map();
-    const pool = new SharedBossPool(bossPoolHp(this.gd, bossId, alive.length), {
+    const pool = new SharedBossPool(Math.max(1, Math.round(bossPoolHp(this.gd, bossId, alive.length) * endlessMul)), {
       onHit: (pid, dmg) => {
         const ps = this.players.get(pid);
         if (!ps) return;
@@ -72,9 +76,12 @@ export class MatchBoss {
     const groups = pairPlayers(alive, createRng(deriveSeed(this.seed, bossPairSalt(this.gd, this.round))), this.bossPairs);
     this.bossPairs = groups.map(g => g.map(p => p.playerId));
     const reuse = this.bossWaves && this.bossWaves.length === groups.length && this.bossWaves.every((w, i) => w.players.join() === groups[i].map((p) => p.playerId).join());
+    // 无尽 Boss：重排时也按 14 / 15 关的模板与成长倍率重建
+    const bossPickRound = endlessKind ? (hidden ? (this.gd.hiddenRound || this.gd.bossRound) : this.gd.bossRound) : this.round;
+    const bossScale = endlessKind ? endlessScale(this.gd, this.endless, endlessKind) : null;
     this.fields = groups.map((g, i) => {
       const solo = this.isSolo || g.length === 1;
-      const wave = reuse ? this.bossWaves[i].wave : buildBossWave(this.gd, this.rngWaves, this.factions, this.round, { bossId, solo });
+      const wave = reuse ? this.bossWaves[i].wave : buildBossWave(this.gd, this.rngWaves, this.factions, this.round, { bossId, solo, pickRound: bossPickRound, scale: bossScale });
       // one spawn list per field, shared by the field's players' onBattleStart handlers (edit it in place)
       const spawns = wave.spawns.map((s) => ({ ...s, mods: s.mods ? { ...s.mods } : undefined }));
       // bounties with battles left (a multi-round card lasts MULTI_ROUND_BOUNTY_BATTLES) follow their player into the
@@ -106,7 +113,7 @@ export class MatchBoss {
         routes: wave.routes,
         sharedBoss: this.bossPool,
         // the round's enemy effects for the leaders' mid-fight summons (server/sim/content/bosses.js summonMods)
-        flags: { layerGainsEnabled: false, ...this.gd.dp, enemyScale: this.gd.enemyScale(this.round), bondLayerUncap: this.globalSettings.bondLayerUncap === true, operatorLayerCapScale: this.globalSettings.operatorLayerCapScale },
+        flags: { layerGainsEnabled: bossLayerGainsEnabled(this.gd), ...this.gd.dp, enemyScale: wave.scale || this.gd.enemyScale(this.round), bondLayerUncap: this.globalSettings.bondLayerUncap === true, dpInfinite: this.globalSettings.infiniteCost === true, operatorLayerCapScale: this.globalSettings.operatorLayerCapScale, ...(endlessKind ? { enemyDmgTakenMul: endlessDamageTaken(this.endless) } : {}) },
         fieldId,
         enemyOverrides: wave.overrides,
         waveId: wave.templateId,
@@ -575,6 +582,7 @@ export class MatchBoss {
         const pp = res.perPlayer && res.perPlayer[pid];
         const ps = this.players.get(pid);
         if (pp) this.lastResults.set(pid, pp);
+        if (ps) applyTempLayers(this.gd, ps, pp);
         if (pp && ps) {
           ps.stats.dmgDealt += Number(pp.damageDealt) || 0;
           ps.stats.kills += Number(pp.killed) || 0;
@@ -590,7 +598,13 @@ export class MatchBoss {
             && this._bossLeaksAgree(f, res, pid);
           this._settleBossBounties(ps, pp, perfect);
         }
-        if (pp && ps) this.dispatch(ps, 'onBattleResult', { result: pp, lpLoss: 0, perfect: !!pp.perfect, boss: true });
+        if (pp && ps) {
+          // Same keeper as SETTLE. The battle (or a validated client report) already applied the flag: 盟约 reports
+          // an empty map, 规程 reports what the fight added. Temporary layers stay on their own ledger above.
+          commitBattleLayerGains(this.gd, ps, pp.layerGains, (p, ev, ctx) => this.dispatch(p, ev, ctx), { uncap: this.globalSettings?.bondLayerUncap === true });
+          this.dispatch(ps, 'onBattleResult', { result: pp, lpLoss: 0, perfect: !!pp.perfect, boss: true });
+          ps.recompute();
+        }
       }
     }
     this._syncTeamLp();
@@ -598,20 +612,58 @@ export class MatchBoss {
     this.overtimeAt = 0;
     this.markPublic();
     this.runner = null;
+    const endlessKind = endlessKindAt(this.endless, this.round);
     if (!hidden) {
       const eligible = victory && !!this.hiddenBossId && hiddenEligible(this.gd, { layerSum: this.hiddenLayerSum, teamLp: this.teamLp });
       this.later(this.scaled(DELAYS.SETTLE), () => {
-        if (eligible) {
+        if (endlessKind === 'boss') {
+          this._endlessNext(victory, endlessKind);
+        } else if (eligible) {
           this.hiddenReached = true;
           this.bossPool = null;
           this.tickerText('隐秘核心已解锁', FLOW_TICKER_PRIORITY);
           this.startRound(this.gd.hiddenRound);
+        } else if (this.endless) {
+          this._enterEndless(victory, false);
         } else {
           this.finish({ victory, reason: victory ? 'victory' : 'defeat' });
         }
       });
     } else {
-      this.later(this.scaled(DELAYS.SETTLE), () => this.finish({ victory: true, hiddenCleared: victory, reason: 'victory' }));
+      this.later(this.scaled(DELAYS.SETTLE), () => {
+        if (endlessKind === 'hidden') this._endlessNext(victory, endlessKind);
+        else if (this.endless) this._enterEndless(victory, true);
+        else this.finish({ victory: true, hiddenCleared: victory, reason: 'victory' });
+      });
     }
+  }
+
+  /**
+   * 主流程结束后进入无尽（beta）：胜利则从无尽第一关继续，失败照主流程结算。
+   * 若本局没打到隐秘核心（资格不足或无隐秘回合），把无尽起点接在 bossRound 后一关，波次不跳号。
+   */
+  _enterEndless(victory, hiddenStage) {
+    if (!this.endless) return;
+    if (!victory) {
+      if (hiddenStage) this.finish({ victory: true, hiddenCleared: false, reason: 'victory' });
+      else this.finish({ victory: false, reason: 'defeat' });
+      return;
+    }
+    if (this.gd.hiddenRound && this.round !== this.gd.hiddenRound) this.endless.startRound = this.round + 1;
+    this.bossPool = null;
+    this.tickerText('无尽关卡开启', FLOW_TICKER_PRIORITY);
+    this.startRound(this.endless.startRound);
+  }
+
+  /** 无尽中的普通 Boss / 隐秘 Boss 结束：清池则通过一关并继续下一关，否则本局结束。 */
+  _endlessNext(victory, kind) {
+    if (!this.endless) return;
+    if (!victory) { this.finish({ victory: false, reason: 'defeat' }); return; }
+    advanceEndless(this.endless, kind);
+    this.bossPool = null;
+    const next = () => this.startRound(this.round + 1);
+    // 每次击败隐秘核心后进入「无尽恩赐」（普通 Boss 关不弹）
+    if (kind === 'hidden') { this.openEndlessGift(next); return; }
+    next();
   }
 }

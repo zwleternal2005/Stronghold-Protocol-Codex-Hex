@@ -24,8 +24,7 @@
 // Phase changes play a short scene over the capsule (capsuleFxKind: kettles at 回合开始, the robot meeting the enemy at
 // 作战 / 联防) with the official hudPanel/trans_* sprites, as the event's top bar does (video 7:55–8:41); [ASSUMED] the
 // placement, sizes and timings, estimated frame by frame from that footage.
-// 准备就绪 is refused while the temp overflow row (临时整备区) holds pieces: the reason shows under the button
-// (user playtest #3 item 3; the row's own label is ui/underframe.js TempRowNotice).
+// 非装备溢出阻塞准备就绪；装备溢出仅警示就绪时销毁，原因显示在按钮下方。
 
 import { useEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
 import { PHASE, DIFFICULTY_NAMES } from '../../../shared/constants.js';
@@ -80,8 +79,7 @@ export function SpectatorPill({ spectators, myId, isHost, onRemove }) {
       onClick=${() => setOpen(true)} data-testid="spectators" title=${t('观战席')} aria-label=${t('观战席')}>
       <span class="specpill__num num">${list.length}</span>
     <//>
-    ${open ? html`<${Modal} open=${true} title=${t('观战席')} micro="SPECTATORS" width="6.4rem" onClose=${() => setOpen(false)}
-        actions=${html`<${Button} variant="secondary" onClick=${() => setOpen(false)}>${t('关闭')}<//>`}>
+    ${open ? html`<${Modal} open=${true} closeX title=${t('观战席')} micro="SPECTATORS" width="6.4rem" onClose=${() => setOpen(false)}>
       <ul class="spec__roster" data-testid="spectator-roster">
         ${list.map((s) => html`<li key=${s.playerId} class=${cx('spec__row', s.playerId === myId && 'is-me', s.connected === false && 'is-offline')}>
           <${Icon} name=${s.connected === false ? 'wifiOff' : 'eye'} class="spec__ico" />
@@ -348,32 +346,34 @@ export function pendingTip(lp, pending, { unite = false, cap = 10, left = null }
  * @returns {{ count: number, items: number }}
  */
 export function tempInfo(priv, config = data.get('config')) {
-  if (config?.version?.rules?.equipHand === true) return { count: priv?.stashCount || 0, items: 0 };
+  if (config?.version?.rules?.equipHand === true) return { count: priv?.stashCount || 0, items: priv?.stashItemCount || 0 };
   const list = (Array.isArray(priv?.temp) ? priv.temp : []).filter((p) => p && typeof p === 'object');
   return { count: list.length, items: list.filter((p) => p.kind === 'item').length };
 }
 
 /** What the temp row asks of the player (the ready button's reason, the row's label). */
-export const TEMP_RULE = N_('放入整备区或战场、配发或使用后才能准备就绪；休整期结束时仍留在临时整备区的单位将被销毁');
+export const TEMP_RULE = N_('非装备单位须放入整备区或战场、或使用后才能准备就绪；休整期结束时仍留在临时整备区的非装备单位将被销毁');
 
-/** Why 准备就绪 is refused while the temp row holds pieces (null when it is empty). */
+/** 非装备溢出才阻塞就绪；服务端明确允许时不以本地暂存数量拦截。 */
 export function tempReadyReason(priv, config = data.get('config')) {
+  if (priv?.canReady === true) return null;
   const info = tempInfo(priv, config);
-  if (config?.version?.rules?.equipHand === true) return info.count ? t('暂存 {count} 个单位：{rule}', { count: info.count, rule: t('有空位时自动移入；休整期结束时仍在暂存的单位将被销毁') }) : null;
-  return info.count ? t('临时整备区还有 {count} 个单位：{rule}', { count: info.count, rule: t(TEMP_RULE) }) : null;
+  const count = Math.max(0, info.count - info.items);
+  if (!count) return null;
+  if (config?.version?.rules?.equipHand === true) return t('暂存 {count} 个非装备单位：{rule}', { count, rule: t('请先处理后再准备；有空位时自动移入；休整期结束时仍在暂存的单位将被销毁') });
+  return t('临时整备区还有 {count} 个非装备单位：{rule}', { count, rule: t(TEMP_RULE) });
 }
 
 /**
- * Ready toggle (PREP only). Disabled while the temp row holds pieces or a personal choice (教鞭) is open — the reason shows
- * under it (not only on hover): "临时整备区 N 个单位待处理" (user playtest #3 item 3), "请先完成教鞭选择".
+ * 休整期就绪按钮：遵守服务端许可和指令、教鞭选择锁；非装备溢出显示阻塞原因，装备溢出仅显示销毁警示。
  * @param {{ priv:any, onToggle:(ready:boolean)=>void, busy?:boolean, readyCount?:number, total?:number }} props
  */
 export function ReadyToggle({ priv, onToggle, busy, readyCount, total, pack = null, corner = false }) {
   const ready = !!priv?.ready;
   const temp = tempInfo(priv);
-  const choice = !!(priv?.personalChoice || priv?.commandDraft);
-  const reason = !ready ? (choice ? shopBlockReason('ready', { config: data.get('config'), priv, editable: true }) : tempReadyReason(priv) || shopBlockReason('ready', { config: data.get('config'), priv, editable: true })) : null;
-  const why = !ready && (choice || temp.count > 0);
+  const reason = !ready ? shopBlockReason('ready', { config: data.get('config'), priv, editable: true }) || tempReadyReason(priv) : null;
+  const warning = !ready && temp.items > 0 ? t('准备就绪时将销毁溢出装备，不获得资金（{count} 件）', { count: temp.items }) : null;
+  const why = !!(reason || warning);
   // 规程 with an official pack: its panel_prep_ready face (ui/prefab/hud.js); the words stay for screen readers
   const face = pack && packHud(pack).ready;
   const btn = html`<button type="button" class=${cx('readybtn', 'tapx', ready && 'is-on', busy && 'is-busy', face && 'readybtn--pf')} disabled=${!!reason || busy}
@@ -385,9 +385,7 @@ export function ReadyToggle({ priv, onToggle, busy, readyCount, total, pack = nu
   return html`<div class=${cx('readywrap', corner && 'readywrap--pf')}>
     ${reason ? html`<${Tooltip} text=${reason} placement="bottom">${btn}<//>` : btn}
     ${why ? html`<span class="readywrap__why" id="readywrap-why" role="status" data-testid="ready-why">
-      <${Icon} name="warn" />${choice ? html`<span>${reason}</span>`
-        : data.get('config')?.version?.rules?.equipHand === true ? html`<span>${reason}</span>`
-        : html`<span>${tParts('临时整备区 {n} 个单位待处理', { n: html`<b class="num">${temp.count}</b>`, count: temp.count })}</span>`}</span>` : null}
+      <${Icon} name="warn" /><span>${reason}${reason && warning ? html`<br />` : null}${warning}</span></span>` : null}
     ${Number.isFinite(total) && total > 1 ? html`<span class="readywrap__count">${t('已就绪')} <b class="num">${readyCount}</b>/<span class="num">${total}</span></span>` : null}
   </div>`;
 }
@@ -395,6 +393,22 @@ export function ReadyToggle({ priv, onToggle, busy, readyCount, total, pack = nu
 /** 设置「主题动画」off: the official pack pieces are drawn still (read at render, like hotkeyLabelOf). */
 function settingsStill() {
   return settingsStore.get()?.themeMotion === false;
+}
+
+/**
+ * 局内倍速 toggle (hex mod): a square button in the ready button's own height, sitting to its left in the top bar.
+ * Shown in every phase — 准备就绪 itself only exists in 休整期 — and never for a spectator seat. The button only reports
+ * the click; applying it (and the one-time warning of each battle) is the game screen's call (screens/game.js).
+ * @param {{ mul?: number, onToggle?: (() => void)|null, busy?: boolean }} props
+ */
+export function SpeedToggle({ mul = 1, onToggle = null, busy = false }) {
+  const n = Number(mul) > 1 ? 2 : 1;
+  return html`<button type="button" class=${cx('speedbtn', 'tapx', n > 1 && 'is-on', busy && 'is-busy')}
+      aria-pressed=${n > 1 ? 'true' : 'false'} aria-label=${t('战斗倍速 ×{mul}', { mul: n })}
+      title=${t('战斗倍速 ×{mul}：点击切换 ×1 / ×2（只加速自己的战斗，联防不加速）', { mul: n })}
+      onClick=${() => { if (onToggle && !busy) onToggle(); }}>
+    <span class="speedbtn__num">×${n}</span>
+  </button>`;
 }
 
 /**
@@ -493,6 +507,7 @@ export function PauseButton({ paused, busy = false, onToggle }) {
  *   pen?:boolean, penAvail?:boolean, onPen?:(on:boolean)=>void, config?: any, frozenAt?: number|null,
  *   pause?: { show: boolean, paused: boolean, busy?: boolean, onToggle: () => void } | null,
  *   live?: { pending: number, unite: boolean, left?: number|null } | null,
+ *   speedMul?: number, onSpeed?: (() => void)|null,
  *   spectators?: any[]|null, myId?: any, isHost?: boolean, onRemoveSpectator?: ((playerId: any) => any)|null, held?: boolean }} props
  *   spectators: the room's spectator seats (room.state) — the 观战席 capsule beside the latency (SpectatorPill; the host removes)
  *   room: room.state — a match with gameplay plugins shows the small MOD mark beside the difficulty (DESIGN §32.6)
@@ -500,19 +515,24 @@ export function PauseButton({ paused, busy = false, onToggle }) {
  *   live: the own battle's pending LP loss (liveLp): the tower keeps the settled lp and adds a red −N tick, 联防中 during 联防;
  *     `left` (a leaker in 联防): its enemies still standing — the capsule's ×N tag
  *   held: the HUD waits hidden under 协议启动！ — a phase change's capsule scene waits for it (useCapsuleFx)
+ *   speedMul: 局内倍速 (hex mod) — 1 / 2, the player's own-battle multiplier shown by the square button beside 准备就绪
+ *   onSpeed: its click (the screen applies the multiplier, warns once per battle; null = no button)
  */
 export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, onReady, readyBusy, readyCount, playerCount, pen = false, penAvail = false, onPen = () => {},
-  config = null, frozenAt = null, pause = null, live = null, spectator = false,
+  config = null, frozenAt = null, pause = null, live = null, spectator = false, speedMul = 1, onSpeed = null,
   spectators = null, myId = null, isHost = false, onRemoveSpectator = null, room = null, held = false }) {
   const phase = pub?.phase;
   const boss = isBossPhase(phase);
   const lp = boss && Number.isFinite(pub?.teamLp) ? pub.teamLp : Number.isFinite(priv?.lp) ? priv.lp : null;
   // normal rounds: the leaks of the own battle so far (boss rounds: the team LP above already moves live)
   const pending = !boss && Number.isFinite(lp) && live && live.pending > 0 ? Math.min(lp, live.pending) : 0;
-  const hidden = phase === PHASE.HIDDEN_CORE || (Number.isFinite(pub?.lastRound) && pub.round > pub.lastRound);
+  const endless = pub?.endless?.active === true;
+  const hidden = !endless && (phase === PHASE.HIDDEN_CORE || (Number.isFinite(pub?.lastRound) && pub.round > pub.lastRound));
   const roundText = hidden ? '??' : pub?.round > 0 ? String(pub.round) : '--';
   // a spectator seat (no m.private, community report #26) never readies
   const showReady = phase === PHASE.PREP && !spectator && priv?.alive !== false;
+  // 局内倍速 (hex mod, ui/hud.js SpeedToggle): beside 准备就绪 in every phase — the ready button itself only exists in 休整期
+  const speedBtn = onSpeed && !spectator ? html`<${SpeedToggle} mul=${speedMul} onToggle=${onSpeed} />` : null;
   // boss rounds: the overtime warning follows the clock (4 Hz while live; frozen while paused)
   const otLive = boss && Number(pub?.overtimeAt) > 0;
   useTicker(otLive && frozenAt == null ? 250 : 0);
@@ -570,7 +590,7 @@ export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, 
         <${DecoType} k="txt3" text="RHODES ISLAND TERMINAL SERVICE" side="r" />
         <div class="gtop__half gtop__half--l">
           <div class="roundbox">
-            <span class="roundbox__label">${t('回合')}</span>
+            <span class="roundbox__label">${endless ? t('无尽') : t('回合')}</span>
             <b class="roundbox__num num" key=${roundText}>${roundText}</b>
           </div>
         </div>
@@ -603,10 +623,14 @@ export function TopBar({ pub, priv, conn, hud, total, drawer, onExit, onDrawer, 
             ? html`<${Countdown} seconds=${frozenSecs} total=${total ?? undefined} size="md" label="PAUSED" />`
             : html`<${Countdown} deadline=${pub?.deadline} total=${total ?? undefined} size="md" />`}
         ${pause && (pause.show || pause.paused) ? html`<${PauseButton} paused=${!!pause.paused} busy=${pause.busy} onToggle=${pause.onToggle} />` : null}
+        ${corner && pfClock ? speedBtn : null}
         ${corner && pfClock && showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} pack=${pack} corner=${true} />` : null}
       </div>
       <${OvertimeWarning} ot=${ot} />
-      ${showReady && !(corner && pfClock) ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} pack=${pf.ready ? pack : null} />` : null}
+      ${(speedBtn || showReady) && !(corner && pfClock) ? html`<div class="gtop__speedrow">
+        ${speedBtn}
+        ${showReady ? html`<${ReadyToggle} priv=${priv} onToggle=${onReady} busy=${readyBusy} readyCount=${readyCount} total=${playerCount} pack=${pf.ready ? pack : null} />` : null}
+      </div>` : null}
     </div>
   </header>`;
 }

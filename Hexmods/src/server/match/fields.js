@@ -612,23 +612,27 @@ function layerAllowanceOf(p, gd, operatorLayerCapScale = 0) {
   const lineup = new Set(Object.keys(p.bonds && typeof p.bonds === 'object' ? p.bonds : {}));
   for (const u of units) for (const b of gd.chess(u.chessId)?.bonds || []) lineup.add(b);
   let extra = false;
+  // times copies of the trait, each capped by max_add_count_per_battle, plus the 规程 指令 cap raises of their holders
   const credit = (g, times, bonus = 0) => {
     const bb = g.bb || {};
     if (Number.isFinite(bb.extra_cnt)) { extra = true; return; }
     if (!Number.isFinite(bb.bond_add_count) && !Number.isFinite(bb.bond_add_count_multi)) return;
     const s = g.bbStr || {};
     const bonds = s.bond_type === 'bond_by_id' ? String(s.bond_id ?? '').split(',').map((x) => x.trim()).filter((x) => gd.bond(x)) : [...lineup];
-    const baseCap = Number(bb.max_add_count_per_battle) > 0 ? Number(bb.max_add_count_per_battle) : Infinity;
-    const cap = Number.isFinite(baseCap) ? operatorLayerCap(baseCap + bonus, operatorLayerCapScale) : Infinity;
-    for (const b of bonds) out.set(b, (out.get(b) || 0) + cap * times);
+    const baseCap = Number(bb.max_add_count_per_battle);
+    const cap = baseCap > 0 ? operatorLayerCap(baseCap * times + bonus, operatorLayerCapScale) : Infinity;
+    for (const b of bonds) out.set(b, (out.get(b) || 0) + cap);
   };
+  // a handed-out trait is installed on its receiver, whose cap the receiver's own 指令 raise lifts (garrisons/battle.js
+  // makeInstance: `unit.commandLayerCapBonus`); any operator may receive it, so every holder's raise counts
+  const raises = units.reduce((n, x) => n + (Number(x.commandLayerCapBonus) || 0), 0);
   for (const u of units) {
     for (const gid of gd.chess(u.chessId)?.garrisonIds || []) {
       const g = gd.garrison(gid);
       if (!g || g.eventType !== 'IN_BATTLE') continue;
       if (g.effectKey !== 'ADD_BOND') { credit(g, 1, u.commandLayerCapBonus || 0); continue; }
       const given = gd.garrison(g.bbStr?.give_garrison_id);
-      if (given && given.eventType === 'IN_BATTLE') credit(given, units.length);
+      if (given && given.eventType === 'IN_BATTLE') credit(given, units.length, raises);
     }
   }
   if (extra) for (const b of out.keys()) out.set(b, Infinity);
@@ -888,16 +892,19 @@ export function validateClientResult(spec, raw, { gd = null } = {}) {
         if (n > 1e4) return bad('layers require server authority');
         if (n > 0 && spec.flags && spec.flags.layerGainsEnabled === false) return bad('layers disabled');
         if (gd && typeof gd.bond === 'function' && !gd.bond(bondId)) return bad('bond');
+        if (n > 0 && gd?.regulationLayers && gd.bond(bondId)?.noStack) return bad('no-stack layers');
         if (n > 0 && own.bonds && !own.bonds.has(bondId)) return bad('layer bond');
         if (n > 0) layerGains[bondId] = n;
       }
       // Temporary gains require a server simulation; a client-provided amount cannot prove its origin.
       const tempLayerGains = {};
       if (p.tempLayerGains && typeof p.tempLayerGains === 'object') {
+        // Temporary gains are server-simulated only; reject every client value below regardless of its size.
         for (const [bondId, rawN] of Object.entries(p.tempLayerGains)) {
           if (!finiteIn(rawN, 0, Number.MAX_SAFE_INTEGER)) return bad('temp layers');
-          if (rawN > 0 && spec.flags && spec.flags.layerGainsEnabled === false) return bad('layers disabled');
+          if (rawN > 0 && (spec.kind === 'unite' || spec.flags?.layerGainsEnabled === false)) return bad('layers disabled');
           if (gd && typeof gd.bond === 'function' && !gd.bond(bondId)) return bad('temp bond');
+          if (rawN > 0 && gd?.regulationLayers && gd.bond(bondId)?.noStack) return bad('no-stack layers');
           if (rawN > 0) return bad('temp layers require server authority');
         }
       }

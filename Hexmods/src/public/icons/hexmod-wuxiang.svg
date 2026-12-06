@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="万象">
+  <g fill="none" stroke="#f3e3b6" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="24" cy="24" r="14.5"/>
+    <circle cx="24" cy="24" r="7.6"/>
+  </g>
+  <circle cx="24" cy="24" r="2.8" fill="#f3e3b6" stroke="none"/>
+</svg>

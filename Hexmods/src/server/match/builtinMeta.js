@@ -51,9 +51,9 @@ function toastNothing(ctx, ev, chessName = null) {
 }
 
 /** random chess sharing at least one bond with `bonds`, tier ≤ maxTier */
-function rollSameBond(ctx, bonds, maxTier, exclude = null) {
+function rollSameBond(ctx, bonds, maxTier, exclude = null, ignoreBan = false) {
   const set = new Set(bonds);
-  return ctx.rollChess({ maxTier, filter: (id) => { const c = ctx.gd.chess(id); return !!(c && Array.isArray(c.bonds) && c.bonds.some((b) => set.has(b))) && !(exclude && exclude.includes(id)); } });
+  return ctx.rollChess({ maxTier, ignoreBan, filter: (id) => { const c = ctx.gd.chess(id); return !!(c && Array.isArray(c.bonds) && c.bonds.some((b) => set.has(b))) && !(exclude && exclude.includes(id)); } });
 }
 
 /** 信标: the living teammate (not the caller) with the most members of `bonds` ("相应盟约人数最多"), ties at random; null without one. */
@@ -73,8 +73,14 @@ const ITEM_HANDLERS = {
   equip_destory_gain_random_coin: {
     onEquip(ctx, ev) {
       const p = paramsOf(ctx, ev.item);
-      const lo = int(p.min, 1);
-      const hi = Math.max(lo, int(p.max, lo));
+      let lo = int(p.min, 1);
+      let hi = Math.max(lo, int(p.max, lo));
+      // 老实赚钱很枯燥吧：驮兽储蓄罐的钱变为 -10~20，精锐化 -30~50（用户 2026-11-21 口径）
+      if (ctx.hasHex?.('老实赚钱很枯燥吧')) {
+        const golden = !!ctx.gd.item(ev.item?.id)?.isGolden;
+        lo = golden ? -30 : -10;
+        hi = golden ? 50 : 20;
+      }
       ctx.addFunds(lo + ctx.rng.int(hi - lo + 1), 'item');
     },
   },
@@ -112,10 +118,11 @@ const ITEM_HANDLERS = {
     onEquip(ctx, ev) {
       const n = Math.max(1, int(paramsOf(ctx, ev.item).count, 1));
       const bonds = ctx.pieceBonds(ev.target.uid);
+      const ignoreBan = bonds.some(id => ctx.bondExcluded(id));
       let got = 0;
       for (let k = 0; k < n; k++) {
-        const id = rollSameBond(ctx, bonds, ctx.shopLevel());
-        if (id && ctx.grantChess(id)) got++;
+        const id = rollSameBond(ctx, bonds, ctx.shopLevel(), null, ignoreBan);
+        if (id && ctx.grantChess(id, { ignoreBan })) got++;
       }
       if (!got) toastNothing(ctx, ev);
     },
@@ -152,23 +159,25 @@ const ITEM_HANDLERS = {
       const base = ctx.gd.baseIdOf(ev.target.id);
       const owned = [...ctx.board(), ...ctx.hand(), ...ctx.temp()].filter((p) => p && p.kind === 'chess' && !p.golden && ctx.gd.baseIdOf(p.id) === base).length;
       if (owned >= 2) {
-        if (!ctx.grantChess(base, { requirePool: false })) toastNothing(ctx, ev);
+        if (!ctx.grantChess(base, { requirePool: false, ignoreBan: true })) toastNothing(ctx, ev);
         return;
       }
-      const bonds = new Set(ctx.pieceBonds(ev.target.uid));
-      const id = ctx.rollChess({ maxTier: 6, ignoreCounts: true,
-        filter: cid => ctx.gd.chess(cid)?.bonds?.some(b => bonds.has(b)) });
-      if (!id || !ctx.grantChess(id, { requirePool: false })) toastNothing(ctx, ev);
+      const bonds = ctx.pieceBonds(ev.target.uid);
+      const ignoreBan = bonds.some(id => ctx.bondExcluded(id));
+      const id = ctx.rollChess({ maxTier: 6, ignoreCounts: true, ignoreBan,
+        filter: cid => ctx.gd.chess(cid)?.bonds?.some(b => bonds.includes(b)) });
+      if (!id || !ctx.grantChess(id, { requirePool: false, ignoreBan })) toastNothing(ctx, ev);
     },
   },
   use_equip_reward_special_goods_char_chess: {
     onEquip(ctx, ev) {
       const n = Math.max(1, int(paramsOf(ctx, ev.item).refresh_cnt, 3));
       const bonds = ctx.pieceBonds(ev.target.uid);
+      const ignoreBan = bonds.some(id => ctx.bondExcluded(id));
       const ids = [];
       // a pick-one offer never shows one operator twice (user playtest #6 item 19); fewer cards when the pool runs out
-      for (let k = 0; k < n; k++) { const id = rollSameBond(ctx, bonds, ctx.shopLevel(), ids); if (id) ids.push(id); }
-      if (ids.length) ctx.offerChess(ids, { source: 'item' });
+      for (let k = 0; k < n; k++) { const id = rollSameBond(ctx, bonds, ctx.shopLevel(), ids, ignoreBan); if (id) ids.push(id); }
+      if (ids.length) ctx.offerChess(ids, { source: 'item', ignoreBan });
       else toastNothing(ctx, ev);
     },
   },
@@ -243,10 +252,11 @@ const ITEM_HANDLERS = {
   use_equip_add_goods_rule_with_refresh_shop: {
     onEquip(ctx, ev) {
       const bonds = ctx.pieceBonds(ev.target.uid);
+      const ignoreBan = bonds.some(id => ctx.bondExcluded(id));
       // [ASSUMED] Special refresh replaces every slot, including frozen equipment slots; it is not a manual refresh.
       for (let i = 0; i < ctx.shopSlots().length; i++) {
-        const id = rollSameBond(ctx, bonds, ctx.shopLevel());
-        ctx.setShopSlot(i, id ? { kind: 'chess', id } : null);
+        const id = rollSameBond(ctx, bonds, ctx.shopLevel(), null, ignoreBan);
+        ctx.setShopSlot(i, id ? { kind: 'chess', id } : null, { ignoreBan });
       }
     },
   },
@@ -300,7 +310,7 @@ const ITEM_HANDLERS = {
       const base = ctx.gd.baseIdOf(ev.target.id);
       const owned = [...ctx.board(), ...ctx.hand(), ...ctx.temp()].filter((p) => p && p.kind === 'chess' && !p.golden && ctx.gd.baseIdOf(p.id) === base).length;
       if (owned >= 2) {
-        if (!ctx.grantChess(base, { requirePool: false })) toastNothing(ctx, ev, ctx.gd.chess(base)?.name || null);
+        if (!ctx.grantChess(base, { requirePool: false, ignoreBan: true })) toastNothing(ctx, ev, ctx.gd.chess(base)?.name || null);
         return;
       }
       const tier = ctx.gd.tierOf(ev.target.id);
@@ -320,9 +330,10 @@ const ITEM_HANDLERS = {
       const picks = Math.max(1, int(p.select_count, 1));
       const first = ctx.pieceBonds(ev.target.uid)[0];
       if (!first) { toastNothing(ctx, ev); return; }
+      const ignoreBan = ctx.bondExcluded(first);
       const ids = [];
-      for (let k = 0; k < n; k++) { const id = rollSameBond(ctx, [first], ctx.shopLevel(), ids); if (id) ids.push(id); }
-      if (ids.length) ctx.offerChess(ids, { source: 'item', picks: Math.min(picks, ids.length) });
+      for (let k = 0; k < n; k++) { const id = rollSameBond(ctx, [first], ctx.shopLevel(), ids, ignoreBan); if (id) ids.push(id); }
+      if (ids.length) ctx.offerChess(ids, { source: 'item', picks: Math.min(picks, ids.length), ignoreBan });
       else toastNothing(ctx, ev);
     },
   },
@@ -362,26 +373,30 @@ const ITEM_HANDLERS = {
       const first = ctx.pieceBonds(ev.target.uid)[0];
       let got = 0;
       if (first) {
+        const ignoreBan = ctx.bondExcluded(first);
         for (let k = 0; k < n; k++) {
-          const id = ctx.rollChess({ bond: first, maxTier: ctx.shopLevel(), tierExemptChess: [ctx.gd.baseIdOf(ev.target.id)] });
-          if (id && ctx.grantChess(id)) got++;
+          const id = ctx.rollChess({ bond: first, maxTier: ctx.shopLevel(), tierExemptChess: [ctx.gd.baseIdOf(ev.target.id)], ignoreBan });
+          if (id && ctx.grantChess(id, { ignoreBan })) got++;
         }
       }
       if (!got) toastNothing(ctx, ev);
     },
   },
-  // 紧急调度券 (规程 key): take `count` chess out of the shop.
+  // 紧急调度券 (规程 key): take `count` chess out of the shop. Grant first and clear the slot only when the
+  // copy is actually gained. A displayed chess whose pool is empty stays (the same failure the 盟约 override handles
+  // for use_equip_reward_random_char_chess_in_shop; that override does not bind this key).
   use_equip_take_shop: {
     onEquip(ctx, ev) {
       const n = Math.max(1, int(paramsOf(ctx, ev.item).count, 1));
+      const tried = new Set();
       for (let k = 0; k < n; k++) {
         const slots = ctx.shopSlots();
-        const idx = slots.map((s, i) => (s && s.kind === 'chess' && !s.sold ? i : -1)).filter((i) => i >= 0);
+        const idx = slots.map((s, i) => (s && s.kind === 'chess' && !s.sold && !tried.has(i) ? i : -1)).filter((i) => i >= 0);
         if (!idx.length) break;
         const i = ctx.rng.pick(idx);
-        const id = slots[i].id;
-        ctx.setShopSlot(i, null);
-        ctx.grantChess(id);
+        const got = ctx.grantChess(slots[i].id);
+        if (got) ctx.setShopSlot(i, null);
+        else { tried.add(i); k--; }
       }
     },
   },
@@ -440,6 +455,7 @@ const ITEM_HANDLERS = {
   equip_use_main_bond: {
     onEquip(ctx, ev) {
       const first = ctx.pieceBonds(ev.target.uid)[0] || null;
+      const ignoreBan = first != null && ctx.bondExcluded(first);
       const maxTier = ctx.shopLevel();
       const n = ctx.shopSlots().length;
       const chessCount = ctx.gd.shopSlots(maxTier).chess;
@@ -450,11 +466,11 @@ const ITEM_HANDLERS = {
           ctx.setShopSlot(i, id ? { kind: 'item', id } : null);
           continue;
         }
-        let id = first ? ctx.rollChess({ maxTier, bond: first, filter: (x) => !used.includes(x) }) : null;
+        let id = first ? ctx.rollChess({ maxTier, bond: first, ignoreBan, filter: (x) => !used.includes(x) }) : null;
         if (!id) id = ctx.rollChess({ maxTier, filter: (x) => !used.includes(x) });
         if (!id) id = ctx.rollChess({ maxTier });
         if (id) used.push(id);
-        ctx.setShopSlot(i, id ? { kind: 'chess', id } : null);
+        ctx.setShopSlot(i, id ? { kind: 'chess', id } : null, { ignoreBan });
       }
     },
   },

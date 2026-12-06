@@ -21,8 +21,6 @@ if not "%1"=="" goto :badmode
 :argsdone
 
 set "PORT=3140"
-set "SP_VERSIONS=act3autochess@V3_1"
-set "SP_VERSION_DEFAULT=act3autochess@V3_1"
 set "NODE_EXE=C:\Program Files\nodejs\node.exe"
 if not exist "%NODE_EXE%" set "NODE_EXE=node.exe"
 

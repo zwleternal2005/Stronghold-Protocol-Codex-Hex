@@ -27,12 +27,12 @@
    our bottom-left controls at five slots. The scale is a transform, so the deploy fold's scale(.7) still applies. */
 .shopbar--reg .shopbar__cluster {
   display: flex; flex-direction: column; align-items: flex-end;
-  max-width: 100%; pointer-events: none;
+  max-width: none; pointer-events: none;
   --reg-k-max: 1.3;
   transform: scale(var(--reg-k, var(--reg-k-max))); transform-origin: bottom right;
 }
 .shopbar--reg .shopbar__row {
-  width: max-content; max-width: 100%;
+  width: max-content; max-width: none;
   align-items: flex-end; justify-content: center;
   gap: .06rem; padding: 0;
   background: transparent; border: 0; box-shadow: none;
@@ -41,6 +41,10 @@
 .shopbar--reg .shopbar__cards { gap: .06rem; }
 .shopbar--reg .shopbar__item { padding-left: .06rem; border-left: 0; }
 .shopbar--reg.is-frozen .shopbar__row { border-color: transparent; }
+/* the reward row in the shop row's slots (game-shop.css): the cards' gap, the header a 规程 card's width after the
+   equipment slot's padding, its type shrunk with the card (1.87rem tall against the 盟约 card's 2.24rem) */
+.shopbar--reg .shopbar__rwfronts, .shopbar--reg .shopbar__reward, .shopbar--reg .shopbar__rwcards { gap: .06rem; }
+.shopbar--reg .rwtag { --rw-k: .83; width: 1.55rem; margin-left: .06rem; }
 
 /* 工具栏由 game-shop.css 的 compact 样式统一接管。
    固定除以 1.3：cluster 为 1.3 时单格呈现 1.58rem × .64rem、间隔 .07rem；
@@ -48,6 +52,134 @@
 .shopbar.shopbar--reg .shopbar__tools.shopbar__tools--compact { --compact-divisor: 1.3; }
 /* 高于 html[data-sp-slot] 的冻结、已冻结及禁用贴图选择器，且不触及其他主题卡片。 */
 .shopbar.shopbar--reg .shopbar__tools.shopbar__tools--compact .toolbtn { background: var(--compact-plate); }
+
+/* Freeze (blue) and refresh (gold) sit on the right end of the group. */
+.shopbar--reg .shopbar__tools:where(:not(.shopbar__tools--compact)) { gap: .06rem .08rem; }
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn {
+  position: relative; overflow: visible;
+  justify-content: center; gap: .04rem;
+  width: 1.68rem; min-width: 1.44rem; height: .72rem;
+  max-width: 1.78rem; max-height: .83rem;
+  padding: 0 .08rem;
+  border: 0; box-shadow: none;
+  background-color: transparent;
+  /* contain, not 100% 100%: the plate's aspect matches this box, and a square state
+     sprite stays inside it instead of becoming the button (#1025). */
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+  font-size: .16rem; letter-spacing: .06em;
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn kbd { display: none; }
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn__ticon { display: none; }
+/* The freeze plate follows the prefab's states: not frozen (reads 冻结) is frozen_bg_normal, frozen (reads 解冻) is
+   frozen_bg_unselect / frozen_bg_unlock, unavailable is bg_lock / frozen_bg_disable (ui/regHud.js). With a sprite the
+   colour behind it is transparent (--reg-*-bg), so a pill or a shadow edge shows no box.
+   Hover in game-shop.css sets the `background` shorthand, which would drop the plate; a theme slot's --sp-img-* wins
+   over the pack sprite when that slot is set. */
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice {
+  color: #e7f4ff;
+  background-color: var(--reg-frozen-bg, #2f6f9a);
+  background-image: var(--reg-frozen, none);
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice.is-on {
+  color: #041018;
+  background-color: var(--reg-frozen-bg, #8ec8f0);
+  background-image: var(--reg-frozen-on, var(--reg-frozen, none));
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice:disabled {
+  background-image: var(--reg-frozen-lock, var(--reg-frozen, none));
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice:not(.is-on):hover:not(:disabled) {
+  background-color: var(--reg-frozen-bg, #3d86b4);
+  background-image: var(--sp-img-shop_frozen, var(--reg-frozen, none));
+  filter: brightness(1.08);
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice.is-on:hover:not(:disabled) {
+  background-color: var(--reg-frozen-bg, #c2e5ff); color: #041018;
+  background-image: var(--sp-img-shop_frozen_on, var(--reg-frozen-on, var(--reg-frozen, none)));
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber {
+  color: #1a1204;
+  background-color: var(--reg-refresh-bg, #e2b04a);
+  background-image: var(--reg-refresh, none);
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber:hover:not(:disabled) {
+  background-color: var(--reg-refresh-bg, #f0c56a);
+  background-image: var(--sp-img-shop_refresh, var(--reg-refresh, none));
+  filter: brightness(1.08);
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber:active:not(:disabled),
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice:active:not(:disabled) {
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber:disabled {
+  background-image: var(--reg-refresh-lock, var(--reg-refresh, none));
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+  filter: grayscale(.35);
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber .hex,
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn__free {
+  position: absolute; left: 50%; top: 0; z-index: 1;
+  transform: translate(-50%, -62%);
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn__free {
+  background-color: #3dcaa0;
+  background-image: var(--reg-cost-free, none);
+  background-repeat: no-repeat; background-size: 100% 100%;
+  color: #06281f;
+}
+/* With an official pack's plates the words and icons sit where its panel_shop_main prefab puts them, from the plate's
+   centre (y up): ac_n_initial icon 31×31 at (−41, 9) and words at (26, 9) in black 90 % at 19; 乌萨斯齐心团 has the
+   icon in the plate (178×83 / 177×81) and the words at (26, 14) / (20.5, 14), the freeze words light; 可露希尔's
+   refresh icon is its own sprite pair at (−29, 10) with the words at (25, 4), its freeze icon is in the plate
+   (172×76) with light words at (27, 2). */
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn {
+  --ico-w: .31rem; --ico-x: -.41rem; --ico-y: .09rem; --lbl-x: .26rem; --lbl-y: .09rem;
+  padding: 0; font-size: .19rem; letter-spacing: .04em;
+  color: rgba(0, 0, 0, .9);
+}
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__lbl,
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__img,
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .icon,
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__ticon {
+  position: absolute; left: calc(50% + var(--lbl-x)); top: calc(50% - var(--lbl-y));
+  transform: translate(-50%, -50%);
+  white-space: nowrap; line-height: 1;
+}
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__img,
+.shopbar--reg[data-reg-theme] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .icon {
+  left: calc(50% + var(--ico-x)); top: calc(50% - var(--ico-y));
+  width: var(--ico-w); height: var(--ico-w);
+  max-width: var(--ico-w); max-height: var(--ico-w);
+}
+/* The glyph is the prefab's 31×31 icon, painted from --reg-frozen-icon / --reg-frozen-icon-on /
+   --reg-refresh-icon (ui/regHud.js). Not an <img>: a replaced image was what grew into the square
+   tile and covered 冻结 / 刷新 (#1025). [ASSUMED] the phone's used box; the plate size is the prefab's. */
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__img {
+  flex: none; z-index: 0; pointer-events: none;
+  width: .31rem; height: .31rem; max-width: .31rem; max-height: .31rem;
+  background-repeat: no-repeat; background-position: center; background-size: contain;
+}
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice > .toolbtn__img { background-image: var(--reg-frozen-icon, none); }
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice.is-on > .toolbtn__img { background-image: var(--reg-frozen-icon-on, var(--reg-frozen-icon, none)); }
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber > .toolbtn__img { background-image: var(--reg-refresh-icon, none); }
+.shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__lbl { position: relative; z-index: 1; }
+.shopbar--reg[data-reg-theme="ac_n_iron"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__img,
+.shopbar--reg[data-reg-theme="ac_n_iron"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .icon,
+.shopbar--reg[data-reg-theme="ac_s_closur"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .toolbtn__img,
+.shopbar--reg[data-reg-theme="ac_s_closur"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn > .icon { display: none; }
+.shopbar--reg[data-reg-theme="ac_n_iron"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber { width: 1.78rem; height: .83rem; --lbl-y: .14rem; }
+.shopbar--reg[data-reg-theme="ac_n_iron"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice { width: 1.77rem; height: .81rem; --lbl-x: .205rem; --lbl-y: .14rem; color: #f4eee2; }
+.shopbar--reg[data-reg-theme="ac_n_iron"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice:disabled { color: #a09d96; }
+.shopbar--reg[data-reg-theme="ac_s_closur"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber { --lbl-x: .25rem; --lbl-y: .04rem; }
+.shopbar--reg[data-reg-theme="ac_s_closur"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber:disabled { color: #1f1f1f; }
+.shopbar--reg[data-reg-theme="ac_s_closur"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--amber > .toolbtn__ticon {
+  display: block; left: calc(50% - .29rem); top: calc(50% - .098rem);
+  width: .58rem; height: .58rem;
+  background: var(--reg-refresh-icon, none) center / .48rem .48rem no-repeat, var(--reg-refresh-icon-bg, none) center / contain no-repeat;
+}
+.shopbar--reg[data-reg-theme="ac_s_closur"] :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn--ice { width: 1.72rem; height: .76rem; --lbl-x: .27rem; --lbl-y: .02rem; color: #e8e8e8; }
 
 /* 升级 is the drawn pack's group_upgrade (ui/regHud.js regUpgradeModel): a 112×190 stage whose layers are absolute
    boxes from the prefab (the plates run past the box as they do in the official shop), the level numeral, the caption
@@ -256,8 +388,7 @@
 /* The right detail card ends above the 规程 shop: its top (剩余可放置角色 included) is 4.36rem up at the full 1.3×, 2.84rem on a
    short landscape phone (gameLogic/panel.js PANEL_RIGHT_BOTTOM_SHOP_REG / _SHORT). It used to stop at the 盟约 bar's 3.78rem, so the
    armed card's raised bar covered the card's stats and the 冻结 / 刷新 buttons sat on it. */
-.gm.gm--reg .dpanel--right.is-shop { bottom: 4.44rem; }
-@media (max-height: 430px) { .gm.gm--reg .dpanel--right.is-shop { bottom: 2.92rem; } }
+.gm.gm--reg .dpanel--right.is-shop { --dp-b: 4.44rem; }
 
 /* Bond discs under the middle of the top bar. The discs stay the hit targets. */
 .gm.gm--reg .gm__bonds {
@@ -266,26 +397,18 @@
   transform: translateX(-50%);
 }
 
-/* Short landscape (844×390 → 1rem = 40px). One row of 1.55rem cards is 62px and fits;
-   wrap is the overflow safety. Touch targets stay at least --tap-min. */
-@media (max-width: 900px) {
-  .shopbar--reg .shopbar__cluster { width: 100%; --reg-k-max: 1; }
-  .shopbar--reg .shopbar__row,
-  .shopbar--reg .shopbar__cards,
-  .shopbar--reg .shopbar__rwcards { flex-wrap: wrap; justify-content: center; }
-  .shopbar--reg .shopbar__row { width: 100%; }
+/* Phones and narrow windows keep the desktop composition (the owner, 2026-11-29: the 规程 shop on a phone was far
+   smaller than before). Round 73 capped the cluster at 1× below 900 px wide and shrank the cards to 1.2rem × 1.45rem
+   below 430 px high (60 % of the desktop proportion) with a wrapping, scrolling row; now the cluster is scaled to the
+   room right of the corner buttons like on a desktop — up to 1.3×, and below 1× (to .6) where a narrow phone is
+   short of width (shopBar.js useRegFit) — so the row never wraps and nothing scrolls or clips (GitHub #963's armed
+   card lift included). The cards keep their width: a flex row must not squeeze them. */
+.shopbar--reg .shopbar__cards > *, .shopbar--reg .shopbar__row > * { flex-shrink: 0; }
+/* #1025: these plates stay the prefab box. --tap-min (44px) does not apply to them;
+   the extra hit area stays on ::before (devices.css). [ASSUMED] which rule grew the glyph. */
+.sp-coarse .shopbar--reg :where(.shopbar__tools:not(.shopbar__tools--compact)) .toolbtn {
+  min-width: 1.44rem; min-height: .72rem; max-width: 1.78rem; max-height: .83rem;
 }
-@media (max-height: 430px) {
-  .shopbar--reg .shopbar__cluster { --reg-k-max: 1; }
-  .shopbar--reg .shopbar__row {
-    max-height: 46vh; overflow-x: hidden; overflow-y: auto;
-  }
-  .shopbar--reg .scard { width: 1.2rem; height: 1.45rem; }
-  /* the upgrade stage at the cards' height (1.45 / 1.9) */
-  .shopbar--reg .lvcard.lvcard--up { --up-k: .763; }
-  .shopbar--reg .funds.funds--reg { --fw: 1.4rem; --fh: 1.6rem; }
-}
-.sp-coarse .shopbar--reg .toolbtn,
 .sp-coarse .shopbar--reg .funds__collapse,
 .sp-coarse .shopbar--reg .lvcard,
 .sp-coarse .shopbar--reg .scard,

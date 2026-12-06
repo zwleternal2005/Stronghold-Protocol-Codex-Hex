@@ -45,7 +45,7 @@ export function gameData() {
   return DATA;
 }
 /** Tests only: swap the data object (null → reload the singleton). Also drops derived caches. */
-export function setGameData(d) { DATA = d ?? null; CORE = null; EFFECT_ITEMS = new WeakMap(); }
+export function setGameData(d) { DATA = d ?? null; CORE = null; SUB = null; EFFECT_ITEMS = new WeakMap(); }
 
 export const bondRecord = (id) => own(gameData().bonds, id);
 /** Per-player 规程 strategy replacement. The map is effect-id → effect-id, never a reused bond id. */
@@ -177,6 +177,23 @@ export function coreBondIds() {
 }
 export const isCoreBond = (id) => coreBondIds().has(id);
 
+let SUB = null;
+/** Sub (副盟约, `isCore !== true`) bond ids. */
+export function subBondIds() {
+  if (!SUB) {
+    SUB = new Set();
+    for (const [id, b] of Object.entries(gameData().bonds || {})) if (b && !b.isCore) SUB.add(id);
+  }
+  return SUB;
+}
+
+// v0.2.1 装备 万象 / 无我 改写盟约归属（用户口径）：万象 → 视为拥有全部副盟约（排除调和，含本局被禁用的）；
+// 无我 → 不再视为拥有任何盟约（连自己原本的也没有）；两件同时携带时万象优先，不做成空集。
+export const WUXIANG_ITEM_KEY = 'chess_item_6_13_e';
+export const WUWO_ITEM_KEY = 'chess_item_6_14_e';
+/** 万象唯一排除的副盟约：调和本身「视为拥有所有主盟约」，给了会一张彩卡点亮全部主盟约。 */
+export const WUXIANG_EXCLUDED_BOND = 'maniShip';
+
 // =====================================================================================================================
 // battle: players & bonds (live: in-battle layer gains update `battle.getPlayer(pid).bonds[id].layers`)
 
@@ -192,8 +209,9 @@ export function bondTier(battle, pid, bondId) {
   return b && b.active ? Math.max(1, Math.floor(num(b.tier, 1))) : 0;
 }
 export const bondActive = (battle, pid, bondId, minTier = 1) => bondTier(battle, pid, bondId) >= minTier;
-/** Live layers (also while the bond is inactive). */
-export const bondLayers = (battle, pid, bondId) => Math.max(0, num(bondState(battle, pid, bondId)?.layers, 0));
+/** Effective battle layers (permanent + temporary, also while inactive). */
+export const bondLayers = (battle, pid, bondId) => typeof battle.effectiveBondLayers === 'function'
+  ? battle.effectiveBondLayers(pid, bondId) : Math.max(0, num(bondState(battle, pid, bondId)?.layers, 0));
 /** Ids of the player's active bonds. */
 export function activeBondIds(battle, pid) {
   const out = [];
@@ -204,8 +222,8 @@ export function activeBondIds(battle, pid) {
 /** Active bond with the most layers (ties → data order); null when none is active. */
 export function topActiveBond(battle, pid) {
   let best = null, bl = -1;
-  for (const id of Object.keys(gameData().bonds || {})) {
-    if (!bondActive(battle, pid, id)) continue;
+  for (const id of battle.data.bondIds) {
+    if (!bondActive(battle, pid, id) || (battle.data.regulationLayers && battle.data.rawBond(id)?.noStack)) continue;
     const l = bondLayers(battle, pid, id);
     if (l > bl) { bl = l; best = id; }
   }
@@ -269,11 +287,18 @@ export function unitBonds(u) {
   const egir = u.hexDeepSea?.egir === true;
   const key = (egir ? 'egir|' : '') + (plus ? 'plus|' : '') + items.join('|');
   if (cached && cached.key === key && cached.def === u.def) return cached.bonds;
+  // 万象 / 无我：装备本身就在 items 里，key 天然区分，无需并入额外状态。
+  const wuxiang = hasItemKey(u, WUXIANG_ITEM_KEY);
+  if (!wuxiang && hasItemKey(u, WUWO_ITEM_KEY)) {
+    BONDS.set(u, { key, def: u.def, bonds: EMPTY });
+    return EMPTY;
+  }
   const out = [...(Array.isArray(u.def?.bonds) ? u.def.bonds : Array.isArray(u.def?.raw?.bonds) ? u.def.raw.bonds : [])];
   for (const b of grantedBondsByMorph(items, (id) => itemRecord(id), { mode: plus ? 'plus' : 'official', bondOk: (id) => !!bondRecord(id) })) {
     if (!out.includes(b)) out.push(b);
   }
   if (egir && !out.includes('egirShip')) out.push('egirShip');
+  if (wuxiang) for (const id of subBondIds()) if (id !== WUXIANG_EXCLUDED_BOND && !out.includes(id)) out.push(id);
   const bonds = Object.freeze(out);
   BONDS.set(u, { key, def: u.def, bonds });
   return bonds;
@@ -405,7 +430,8 @@ export function battleStore(battle, ns, init = () => ({})) {
 // battle: IN_BATTLE layer gains
 
 /**
- * Add IN_BATTLE layers (no-op in 联防 / boss / hidden fields: `battle.flags.layerGainsEnabled`).
+ * Add IN_BATTLE layers. No-op unless `battle.flags.layerGainsEnabled` (联防 always off; boss / hidden follow
+ * config.finalAssault.layerGainsEnabled — 规程 on, 盟约 off).
  *   playerId       receiving player
  *   bonds          bond id or array of ids (each gets `n`)
  *   n              layers per bond (floored)

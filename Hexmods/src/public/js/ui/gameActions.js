@@ -9,6 +9,7 @@ import { audio } from '../audio.js';
 
 const SUCCESS_SFX = {
   'g.buy': 'buy', 'g.sell': 'sell', 'g.refresh': 'refresh', 'g.freeze': 'freeze', 'g.levelUp': 'levelup', 'g.buySlot': 'levelup',
+  'g.morphBody': 'levelup', 'g.morphBuy': 'buy',
   'g.move': 'drop', 'g.equip': 'equip', 'g.art': 'artPlace', 'g.reward': 'pick', 'g.choice': 'pick',
   'g.band': 'confirm', 'g.diyBring': 'confirm', 'g.bandSkip': 'back', 'g.infoReady': 'ready', 'g.emote': 'emote', 'g.destroy': 'back', 'g.unequip': 'back',
 };
@@ -86,6 +87,9 @@ export const actions = {
   levelUp: () => act('g.levelUp'),
   // 购买一个额外上阵栏位（整局累计上限由服务端 gd.deploySlotMax 判定）
   buySlot: () => act('g.buySlot'),
+  // 转职商店：买变形同构体本体（固定价），或按盟约买一件能借盟约的装备（货架价的两倍，价格由服务端算）
+  morphBody: () => act('g.morphBody'),
+  morphBuy: (itemId) => act('g.morphBuy', { itemId }),
   sell: (uid) => act('g.sell', { uid }),
   // `dir` (UP|RIGHT|DOWN|LEFT): the direction chosen with the deploy wheel (research 09 §6.1 — g.move / g.art carry it;
   // the server defaults to RIGHT when absent)
@@ -102,6 +106,8 @@ export const actions = {
   emote: (id) => act('g.emote', { id }, { quiet: true }),
   // `playerId`: the player tapped in the team panel (a shared field shows two) — what an eliminated viewer follows
   watch: (fieldId, playerId = null) => act('g.watch', typeof playerId === 'string' && playerId ? { fieldId, playerId } : { fieldId }, { sfx: 'tab' }),
+  // 「同盟盟约速查」浮窗：展开 / 收起 —— 服务端将下发队友的干员名单（m.peek）
+  peek: (open) => act('g.peek', { open: !!open }, { sfx: false, quiet: true }),
   autoplay: (on) => act('g.autoplay', { on }),
   // solo battles only (ui/matchStatus.js pauseAvailable): m.public.paused follows
   pause: (on) => act('g.pause', { on: !!on }, { sfx: on ? 'click' : 'confirm' }),

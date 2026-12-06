@@ -103,8 +103,9 @@ export function applyOpeningHexes(battle) {
     // 少而精：该玩家的干员不超过 5 名（不含召唤物、装置）
     if (ops.length > 0 && ops.length <= 5 && picks.includes('少而精')) {
       for (const unit of ops) {
+        // 2026-11-25 增强：额外 +2 阻挡数
         battle.addBuff(unit, { key: 'hex:fewElite', persist: true, allowDead: true,
-          mods: { atkPct: 0.80, hpPct: 0.80, aspd: 20 } });
+          mods: { atkPct: 0.80, hpPct: 0.80, aspd: 20, blockCnt: 2 } });
       }
     }
     // 背水一战：玩家生命不高于本局初始生命 50%
@@ -185,11 +186,40 @@ function onSkillStart(battle, ctx) {
   if (has(unit, '技力传递')) transferSp(battle, unit);
 }
 
+/**
+ * 不朽赐福（v0.2.1）：受到致命伤害时不死，保留 1 点生命并隐匿 3.5 秒；每名干员每场一次。
+ * 窗口内再吃到致命伤害同样不死（不消耗次数、不刷新时长）——首次触发与同一 tick 的后续致命都走这里。
+ */
+function onImmortalFatal(battle, ctx) {
+  const unit = ctx.unit;
+  if (!isOwnOp(unit) || !unit.alive) return;
+  if (!has(unit, '不朽赐福')) return;
+  // 窗口判定：buff 仍在（3.5 秒到期即移除）为主，到期时间兜底；两者都不依赖 battle.time 是否推进。
+  const until = unit._hexImmortalUntil;
+  const inWindow = !!unit.findBuff?.('hex:immortal') || (Number.isFinite(until) && Number.isFinite(battle.time) && battle.time < until);
+  if (inWindow) { ctx.prevented = true; return; }
+  if (unit._hexImmortalUsed) return;
+  unit._hexImmortalUsed = true;
+  ctx.prevented = true;
+  battle.addBuff(unit, {
+    key: 'hex:immortal', duration: 3.5, flags: { stealth: true }, status: 'stealth', visible: true,
+  });
+  unit._hexImmortalUntil = Number.isFinite(battle.time) ? battle.time + 3.5 : Infinity;
+}
+
 /** 第四艺术：每第 4 次对敌普攻，主目标与相邻另一敌人各受 120% 攻击法术伤害。 */
 function onAttack(battle, ctx) {
-  if (ctx.isSkill) return;
   const unit = ctx.attacker;
   if (!isOwnOp(unit)) return;
+  // 战争交响曲（v0.2.1）：每次攻击叠 1% 攻击力 + 0.25% 全能穿透，直到战斗结束。
+  // 用户裁决「技能期间的攻击也算」，因此这一支必须排在下面的 isSkill 早退之前。
+  if (has(unit, '战争交响曲')) {
+    battle.addBuff(unit, {
+      key: 'hex:symphony', refresh: 'stack', maxStacks: 9999, persist: true, visible: true,
+      mods: { atkPct: 0.01, defIgnorePct: 0.0025, resIgnorePct: 0.0025 },
+    });
+  }
+  if (ctx.isSkill) return;
   if (!has(unit, '第四艺术')) return;
   const count = (unit._hexArtCount = (unit._hexArtCount || 0) + 1);
   if (count % 4 !== 0) return;
@@ -316,7 +346,7 @@ export function initHexDeepSeaPlayer(battle, player) {
 const BATTLE_HEX = new Set([
   '空装上阵', '备用电容', '热身完毕', '结阵', '坚定风采', '坚定风采+', '余音护航',
   '引火成书', '背水一战', '海克斯装备集成', '技力传递', '少而精', '第四艺术', '名刀司命！',
-  '魔王冠冕',
+  '魔王冠冕', '不朽赐福', '战争交响曲',
 ]);
 
 /** 在战斗上安装一次；由 _setupUnit 的首次调用触发（早于 battleStart）。 */
@@ -327,6 +357,7 @@ export function installHexBattleHooks(battle, picks = []) {
   battle.on('battleStart', () => applyOpeningHexes(battle), { priority: -10 });
   battle.on('tick', () => onWarmupTick(battle), { priority: -10 });
   battle.on('hpChanged', (ctx) => onFirmHpChanged(battle, ctx || {}));
+  battle.on('fatal', (ctx) => onImmortalFatal(battle, ctx || {}));
   battle.on('skillStart', (ctx) => onSkillStart(battle, ctx || {}));
   battle.on('attack', (ctx) => onAttack(battle, ctx || {}));
 }

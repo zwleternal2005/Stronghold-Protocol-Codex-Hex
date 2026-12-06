@@ -65,13 +65,19 @@ export const planEquips = (m, ps, itemId) => !!planOf(m, ps).items?.equip?.some(
 export function planMain(m, ps) {
   const gd = ps?.gd || m.gd;
   return (planOf(m, ps).bonds || []).slice().sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))
-    .map(b => b.id).find(id => gd.bond(id)?.isCore && !gd.modeInactiveBonds.has(id)
+    .map(b => b.id).find(id => gd.bond(id)?.isCore && !(m?.inactiveBonds ?? gd.modeInactiveBonds).has(id)
       && (!gd.regulationBondDraw || m.bondPlayable(id))) ?? null;
 }
 
+/**
+ * perf: `ps.allChess().some(pred)` without building the reading-order list, through PlayerState.someChess (player/pieces.js, next to
+ * allChess, the same containers). A test double that defines only allChess takes the allChess path.
+ */
+const someChess = (ps, pred) => (typeof ps.someChess === 'function' ? ps.someChess(pred) : ps.allChess().some(pred));
+
 export function ownsElite(m, ps, id) {
   const gd = ps.gd || m.gd, base = gd.baseIdOf(id);
-  return ps.allChess().some(p => gd.baseIdOf(p.id) === base && gd.isGolden(p.id));
+  return someChess(ps, p => gd.baseIdOf(p.id) === base && gd.isGolden(p.id));
 }
 
 // [ASSUMED] A first normal copy starts merge progress; an owned elite ends procurement for that base.
@@ -79,9 +85,10 @@ export function ownsElite(m, ps, id) {
 export function planCopyUseful(m, ps, id) {
   const gd = ps.gd || m.gd;
   if (!gd.chess(id) || gd.isGolden(id) || ownsElite(m, ps, id)) return false;
-  return gd.mergeCount(gd.baseIdOf(id)) > 1 || (!!advisorPlan(m, ps)?.bonds?.some(b =>
-    !gd.modeInactiveBonds.has(b.id) && gd.chess(id).bonds?.includes(b.id))
-    && !ps.allChess().some(p => gd.baseIdOf(p.id) === gd.baseIdOf(id)));
+  const base = gd.baseIdOf(id); // perf: hoisted out of the per-piece test (a pure lookup of `id`)
+  return gd.mergeCount(base) > 1 || (!!advisorPlan(m, ps)?.bonds?.some(b =>
+    !(m?.inactiveBonds ?? gd.modeInactiveBonds).has(b.id) && gd.chess(id).bonds?.includes(b.id))
+    && !someChess(ps, p => gd.baseIdOf(p.id) === base));
 }
 
 export function planBuyTarget(m, ps, id) {
@@ -98,7 +105,7 @@ export function planUnitWeight(m, ps, id, buying = false) {
   const bondUseful = buying ? planCopyUseful(m, ps, id) : rec?.isGolden || planCopyUseful(m, ps, id);
   return ((buying ? planBuyTarget(m, ps, id) : planContains(m, p.keep, id)) ? (buying ? 24 : 18) : 0)
     - (planContains(m, p.sell, id) ? 24 : 0)
-    + (p.bonds || []).reduce((n, b) => n + (bondUseful && rec?.bonds?.includes(b.id) && !m.gd.modeInactiveBonds.has(b.id) ? b.priority * 6 : 0), 0);
+    + (p.bonds || []).reduce((n, b) => n + (bondUseful && rec?.bonds?.includes(b.id) && !(m?.inactiveBonds ?? m.gd.modeInactiveBonds).has(b.id) ? b.priority * 6 : 0), 0);
 }
 
 export function planPlacementWeight(m, ps, id, row, col, dir) {

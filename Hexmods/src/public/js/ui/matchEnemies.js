@@ -36,7 +36,10 @@ const slashBreaks = (s) => String(s).split('/').flatMap((part, i) => (i ? [html`
 
 /** Round, abilities and battlefield for the 规程 leader: the tooltip, and an .sr-only copy on the button. */
 function leaderDetails({ mode, pub, boss, stage, pool }) {
-  const when = tParts('第 {r} 回合 · 最终攻势', { r: html`<b class="num">${mode?.bossRound ?? pub.lastRound ?? 14}</b>` });
+  const endless = pub?.endless?.active === true;
+  const when = endless
+    ? tParts('第 {r} 波 · 无尽领袖', { r: html`<b class="num">${pub?.round ?? '--'}</b>` })
+    : tParts('第 {r} 回合 · 最终攻势', { r: html`<b class="num">${mode?.bossRound ?? pub.lastRound ?? 14}</b>` });
   const abilities = Array.isArray(boss?.abilities) ? boss.abilities.slice(0, 3) : [];
   return html`<div class="reg-boss__tipbody">
     <span class="brief-boss__when">${when}</span>
@@ -130,7 +133,9 @@ export function MatchEnemies({ pub, gd, idScope = 'brief', layout = null }) {
       </div>
       <div class="brief-boss__text">
         <h2 class="brief-boss__name">${boss?.name || bossEnemy?.name || t('未知领袖')}</h2>
-        <span class="brief-boss__when">${tParts('第 {r} 回合 · 最终攻势', { r: html`<b class="num">${mode?.bossRound ?? pub.lastRound ?? 14}</b>` })}</span>
+        <span class="brief-boss__when">${pub?.endless?.active
+          ? tParts('第 {r} 波 · 无尽领袖', { r: html`<b class="num">${pub?.round ?? '--'}</b>` })
+          : tParts('第 {r} 回合 · 最终攻势', { r: html`<b class="num">${mode?.bossRound ?? pub.lastRound ?? 14}</b>` })}</span>
         ${Array.isArray(boss?.abilities) && boss.abilities.length ? html`<ul class="brief-boss__abil">
           ${boss.abilities.slice(0, 3).map((a, i) => html`<li key=${i}><${RichText} text=${a} /></li>`)}
         </ul>` : null}

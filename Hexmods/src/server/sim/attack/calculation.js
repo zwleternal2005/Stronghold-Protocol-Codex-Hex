@@ -2,6 +2,12 @@
 import { MIN_DAMAGE_RATIO } from '../constants.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+/**
+ * 0.2.0 无尽叠层：叠到极限时 ATK × 倍率会溢出 double 上限变成 Infinity，原先一律 `return 0`
+ * —— 玩家看到的就是「数值叠得很高却一点伤害都没有」。溢出时饱和成 `Number.MAX_VALUE`
+ * 再走后续流程，血量足够大的目标照样吃满，血量小的目标由 HP 下限自然截断。
+ */
+const saturate = (v) => (v === Infinity ? Number.MAX_VALUE : Number.isFinite(v) && v > 0 ? v : 0);
 
 /**
  * PRTS damage formula: subtract fixed penetration before percentage penetration.
@@ -48,7 +54,7 @@ export function officialExpectedAmount(dmg, type, ts, target) {
   });
   const mul = Number.isFinite(dmg.mul) ? dmg.mul : 1;
   const exp = base * mul;
-  return Number.isFinite(exp) && exp > 0 ? exp : 0;
+  return saturate(exp);
 }
 
 /** Formula and source multipliers only; target injury effects execute individually in effects.js. */
@@ -63,7 +69,7 @@ export function calculateBaseDamage(dmg, type, ts, ss, target) {
   let mul = dmg.mul;
   if (ss && dmg.calculation !== 'resolved') mul *= ss.dmgDealtMul * (type === 'phys' ? ss.physDealtMul : type === 'arts' ? ss.artsDealtMul : 1);
   final *= mul;
-  return final > 0 && Number.isFinite(final) ? final : 0;
+  return saturate(final);
 }
 
 /** Display / boss-limit estimate before barrier consumption. */
@@ -71,5 +77,5 @@ export function estimateTargetDamage(base, type, ts) {
   const mul = (type === 'elemental' ? 1 : ts.dmgTakenMul)
     * (type === 'phys' ? ts.physTakenMul : type === 'arts' ? ts.artsTakenMul : type === 'elemental' ? ts.elementalTakenMul : ts.trueTakenMul);
   const final = base * mul;
-  return final > 0 && Number.isFinite(final) ? final : 0;
+  return saturate(final);
 }

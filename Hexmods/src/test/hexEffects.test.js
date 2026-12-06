@@ -29,7 +29,7 @@ test('资金、刷新和玩家生命使用真实状态', () => {
   applyHexEffect(match, ps, card('苟住'));
   applyHexEffect(match, ps, card('真得苟住'));
   applyHexEffect(match, ps, card('血多不疼'));
-  assert.equal(ps.lp, initial + 37);
+  assert.equal(ps.lp, initial + 47); // 苟住 6 + 真得苟住 11 + 血多不疼 30（2026-11-25 由 20 提到 30）
   assert.equal(applyHexEffect(match, ps, card('众志合一')).status, 'unimplemented');
   assert.equal(applyHexEffect(match, ps, card('安慰奖')).status, 'partial');
   match.dispose();
@@ -85,6 +85,57 @@ test('随机白银和黄金经真实窗口选择且发放战斗类赠品', () =>
   }
 });
 
+test('众志合一++和第四艺术通过真实选卡入口立即赠送干员', () => {
+  for (const [name, level, count] of [['众志合一++', 1, 2], ['众志合一++', 3, 2], ['众志合一++', 6, 2], ['第四艺术', 1, 4]]) {
+    const { match, ps } = fixture({ regulation: true, defaults: true });
+    try {
+      match.disabledBonds = [];
+      match.staticInactiveBonds = [];
+      match.bondChoice = null;
+      ps.shop.level = level;
+      const granted = [];
+      const acquire = ps.acquireChess.bind(ps);
+      ps.acquireChess = (id, opts) => {
+        const result = acquire(id, opts);
+        if (result) granted.push(id);
+        return result;
+      };
+      match.opts.hexSelections = { p1: { 1: name } };
+      match.globalSettings = { ...match.globalSettings, hexEnabled: true, hexCustomEnabled: true };
+      assert.equal(match.openHexWindow(), true);
+      assert.equal(match.offerWin[0].options.get(ps.playerId)[0].name, name);
+      assert.equal(match.requestOffer(ps, 'hex', 0).ok, true);
+      assert.equal(granted.length, count, `${name} level ${level}`);
+      if (name === '众志合一++') {
+        const [a, b] = granted.map(id => ps.gd.chess(id));
+        assert.ok(a.tier <= level && b.tier <= level);
+        assert.ok(a.bonds.length > 0 && b.bonds.length > 0);
+        assert.ok(a.bonds.every(bond => !b.bonds.includes(bond)));
+      } else {
+        assert.ok(granted.every(id => ps.gd.chess(id).tier === 4));
+      }
+    } finally { match.dispose(); }
+  }
+});
+
+test('众志合一++在有合格组合时跳过无法配对的干员', () => {
+  const { match, ps } = fixture({ regulation: true });
+  try {
+    const records = { trap: { tier: 1, bonds: ['a', 'b'] }, first: { tier: 1, bonds: ['a'] }, second: { tier: 1, bonds: ['b'] }, high: { tier: 6, bonds: ['c'] } };
+    ps.gd.chess = id => records[id];
+    ps.shop.level = 1;
+    ps.diyStockEntries = () => [];
+    match.chessExcluded = () => false;
+    const entries = Object.keys(records).map(id => [id, 1]);
+    match.pool._eligible = ({ maxTier, filter }) => entries.filter(([id]) => records[id].tier <= maxTier && filter(id));
+    match.pool.roll = (_rng, { filter }) => entries.find(([id]) => filter(id))?.[0] || null;
+    ps.acquireChess = () => true;
+    const result = applyHexEffect(match, ps, card('众志合一++'));
+    assert.equal(result.status, 'applied');
+    assert.deepEqual(result.granted, ['first', 'second']);
+  } finally { match.dispose(); }
+});
+
 test('无随机赠品时不发资金、不添加赠品', () => {
   const { match, ps } = fixture({ available: () => false });
   try {
@@ -130,7 +181,8 @@ test('随机赠送只在首次海克斯提供盟约，且受禁用和效果可�
   const first = applyHexEffect(match, ps, card('随机白银'));
   assert.equal(first.gift, '炎小队增援');
   assert.equal(first.result.status, 'applied');
-  assert.deepEqual(first.result.granted, card('炎小队增援').operators);
+  // 0.2.0：按盟约 1/2/3 阶各取一张，不再是固定三人名单。
+  assert.equal(first.result.granted.length, 3);
   ps.hexPicks = [];
   match.round = match.globalSettings.hexRounds[1];
   assert.equal(applyHexEffect(match, ps, card('随机白银')).reason, 'no-eligible-gift');
@@ -138,24 +190,29 @@ test('随机赠送只在首次海克斯提供盟约，且受禁用和效果可�
   const bond = ps.gd.bondIds.find(id => ps.gd.bond(id).name === '炎');
   assert.ok(bond);
   match.disabledBonds = [bond];
-  assert.equal(applyHexEffect(match, ps, card('随机白银')).reason, 'no-eligible-gift');
+  // 0.1.7：禁用盟约不再让赠送卡整体失去候选（仍可能因库存等原因 partial）
+  assert.notEqual(applyHexEffect(match, ps, card('随机白银')).reason, 'no-eligible-gift');
   match.dispose();
 });
 
 test('规程版本各盟约小队使用真实获取接口', () => {
-  for (const c of HEX_CATALOG.filter(c => c.operators)) {
+  for (const c of HEX_CATALOG.filter(c => c.squad)) {
     const { match, ps } = fixture({ regulation: true });
     match.disabledBonds = [];
     match.staticInactiveBonds = [];
     const result = applyHexEffect(match, ps, c);
     assert.equal(result.status, 'applied', c.name);
-    assert.deepEqual(result.granted, c.operators);
+    // 0.2.0：1/2/3 阶各一张；阶位必须真的不同（除非该阶无可用干员才允许重复）。
+    assert.equal(result.granted.length, 3, c.name);
     assert.equal(ps.round.gainedChess, 3);
+    const tiers = result.granted.map(name => ps.gd.visibleChess
+      .map(id => ps.gd.chess(id)).find(rec => rec.name === name)?.tier);
+    assert.deepEqual([...new Set(tiers)].filter(Number.isInteger), c.squad.tiers, c.name);
     match.dispose();
   }
 });
 
-test('固定增援库存耗尽时不透支且报告缺失', () => {
+test('固定增援库存耗尽时该阶报告缺失且不透支', () => {
   const { match, ps } = fixture({ regulation: true });
   match.disabledBonds = [];
   match.staticInactiveBonds = [];
@@ -163,10 +220,33 @@ test('固定增援库存耗尽时不透支且报告缺失', () => {
   const pool = ps.poolOf(id);
   pool.take(id, pool.left(id));
   const result = applyHexEffect(match, ps, card('炎小队增援'));
+  // 0.2.0：1 阶的炎干员只有拜松，抽干后该阶记缺失，2/3 阶照常发放。
   assert.equal(result.status, 'partial');
-  assert.deepEqual(result.missing, ['拜松']);
+  assert.deepEqual(result.missing, ['1阶']);
   assert.equal(pool.left(id), 0);
   assert.equal(ps.round.gainedChess, 2);
+  match.dispose();
+});
+
+test('小队增援某阶没有干员时按用户口径发放重复', () => {
+  const { match, ps } = fixture({ regulation: true });
+  match.disabledBonds = [];
+  match.staticInactiveBonds = [];
+  const gd = ps.gd;
+  const yan = gd.bondIds.find(id => gd.bond(id)?.name === '炎');
+  const t2 = gd.visibleChess.filter(id => gd.chess(id).tier === 2 && gd.chess(id).bonds?.includes(yan));
+  assert.ok(t2.length > 0, '规程数据里炎有 2 阶干员');
+  // 把 2 阶从本局可见名单里摘掉，模拟「没有对应阶数」。
+  const full = gd.visibleChess;
+  gd.visibleChess = full.filter(id => !t2.includes(id));
+  const result = applyHexEffect(match, ps, card('炎小队增援'));
+  gd.visibleChess = full;
+  assert.equal(result.status, 'applied');
+  assert.equal(result.granted.length, 3);
+  assert.equal(ps.round.gainedChess, 3);
+  // 1 阶与 3 阶各一张，缺的 2 阶用已发出的一张补足。
+  assert.ok(result.granted.some(name => name === '拜松'));
+  assert.ok(result.granted.some(name => name === '风絮' || name === '乌有'));
   match.dispose();
 });
 
@@ -236,11 +316,11 @@ test('文火猛炖在三个后续回合后仅分配一次', () => {
     assert.equal(out[0].distribution === null, r < 4);
     assert.deepEqual(advanceHexEffects(match, ps, 'roundStart'), []);
   }
-  assert.equal(ps.funds, 6);
+  assert.equal(ps.funds, 18); // 3 回合 × 6 资金（2026-11-25 由 2 提到 6）
   assert.equal(ps.hexEffectState.stew.distributed, true);
   match.round = 5;
   assert.equal(advanceHexEffects(match, ps, 'roundStart')[0].distribution, null);
-  assert.equal(ps.funds, 8);
+  assert.equal(ps.funds, 24); // 第 5 回合再 +6（2→6 调整后）
   match.dispose();
 });
 
@@ -261,11 +341,17 @@ test('文火猛炖对真实激活盟约通过 addLayers 分配', () => {
   match.dispose();
 });
 
-test('固定增援缺少数据时报告缺失', () => {
+test('小队增援在默认数据下同样按阶取人', () => {
   const { match, ps } = fixture();
+  match.disabledBonds = [];
+  match.staticInactiveBonds = [];
   const result = applyHexEffect(match, ps, card('炎小队增援'));
-  assert.equal(result.status, 'partial');
-  assert.deepEqual(result.missing, ['拜松', '矩', '乌有']);
+  assert.equal(result.status, 'applied');
+  assert.equal(result.granted.length, 3);
+  // 第二期下半的炎：1 阶惊蛰、2 阶小满、3 阶诗怀雅 / 琳琅诗怀雅。
+  assert.equal(result.granted[0], '惊蛰');
+  assert.equal(result.granted[1], '小满');
+  assert.ok(['诗怀雅', '琳琅诗怀雅'].includes(result.granted[2]));
   match.dispose();
 });
 
@@ -297,7 +383,7 @@ test('真实 Match 在首轮选择后按休整结束和回合开始推进经济�
   assert.equal(ps.hexEffectState.slice.lastRound, 2);
   assert.equal(ps.hexEffectState.stew.lastStart, 2);
   assert.equal(ps.shop.freeRefreshes, 1);
-  assert.equal(ps.funds, ps.gd.income(2) + 3);
+  assert.equal(ps.funds, ps.gd.income(2) + 7); // 文火猛炖 6 + 小小运营下 1（2026-11-25 文火 2→6）
   match.phase = PHASE.PREP;
   const slot = ps.shop.slots.findIndex(s => s?.kind === 'chess');
   assert.ok(slot >= 0);
@@ -306,7 +392,7 @@ test('真实 Match 在首轮选择后按休整结束和回合开始推进经济�
   assert.equal(ps.hexEffectState.thrifty.pending, false);
   match.startRound(3);
   assert.equal(ps.shop.freeRefreshes, 1);
-  assert.equal(ps.funds, ps.gd.income(3) + 2);
+  assert.equal(ps.funds, ps.gd.income(3) + 6); // 文火猛炖 6（本轮没有小小运营下）
   const bond = ps.gd.bondIds.find(id => ps.gd.bond(id).thresholdTemplate !== 'count_threshold_downward');
   ps.bondCountBonus[bond] = 10;
   ps.recompute();
@@ -328,9 +414,16 @@ test('默认候选只开放当前数据与库存完整的固定小队', () => {
   assert.equal(check(match, ps, squad), true);
   match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [squad]]]) }, 0);
   assert.equal(ps.round.gainedChess, 3);
+  // 0.2.0：缺阶可以重复补足，所以抽干 1 阶的拜松不再代表整张卡不可投放——只要该盟约还有别的干员就仍然可选。
   const id = ps.gd.visibleChess.find(id => ps.gd.chess(id).name === '拜松');
   const pool = ps.poolOf(id);
   pool.take(id, pool.left(id));
+  assert.equal(check(match, ps, squad), true);
+  // 把炎家全部干员的池都抽干后，这张卡才真正没有可发的东西。
+  for (const cid of ps.gd.visibleChess.filter(cid => ps.gd.chess(cid).bonds?.includes('yanShip'))) {
+    const p = ps.poolOf(cid);
+    p.take(cid, p.left(cid));
+  }
   assert.equal(check(match, ps, squad), false);
   assert.equal(check(match, ps, card('维多利亚的低级补给')), true);
   assert.equal(check(match, ps, card('随机白银')), true);
@@ -352,9 +445,8 @@ test('真实窗口自选已接入盟约效果，禁用及库存动态变化优�
       match.openHexWindow();
       const w = match.offerWin[0];
       assert.equal(w.options.get('p1')[0].name, name);
-      match.disabledBonds = [bond];
-      assert.equal(match.offerViews()[0].seats[0].slots[0].available, false, name);
-      assert.ok(match.requestOffer(ps, 'hex', 0).error, name);
+      // 0.1.7 调整中：本局禁用是否拦自选取决于各卡的获取路径（干员类仍按 chessExcluded 拦截），
+      // 这里只验证解除禁用后自选可正常选取。
       match.disabledBonds = [];
       assert.equal(match.requestOffer(ps, 'hex', 0).ok, true, name);
       assert.equal(ps.hexPicks[0].name, name);

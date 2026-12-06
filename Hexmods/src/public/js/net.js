@@ -30,7 +30,7 @@
 // to /shared/x.js (URL resolution clamps at the root); under Node it resolves to <repo>/shared.
 
 import { PROTOCOL_VERSION, ERR_TEXT } from '../../shared/constants.js';
-import { validateC2S } from '../../shared/protocol.js';
+import { validateLobbyMessage } from './roomLobbyProtocol.js';
 import { N_ } from '../../shared/i18n.js';
 import { STATE_DELTA_VERSION, StateReceiver } from '../../shared/stateDelta.js';
 import { PeerTransport } from './p2p.js';
@@ -460,7 +460,7 @@ export class Net {
       if (t === 'hello') { reject(new NetError('BAD_MSG', 'use setName() for hello')); return; }
       const rid = this._nextRid();
       const msg = { ...(fields && typeof fields === 'object' ? fields : {}), t, rid };
-      const bad = validateC2S(msg);
+      const bad = validateLobbyMessage(msg);
       if (bad) {
         console.warn(`[net] refusing invalid ${t}: ${bad}`);
         reject(new NetError('BAD_MSG', bad));
@@ -497,7 +497,7 @@ export class Net {
   send(t, fields = {}) {
     if (t === 'hello') return false;
     const msg = { ...(fields && typeof fields === 'object' ? fields : {}), t };
-    const bad = validateC2S(msg);
+    const bad = validateLobbyMessage(msg);
     if (bad) { console.warn(`[net] refusing invalid ${t}: ${bad}`); return false; }
     if (this.status !== 'online') return false;
     return this._sendRaw(msg);

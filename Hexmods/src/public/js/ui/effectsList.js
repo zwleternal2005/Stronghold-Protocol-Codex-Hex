@@ -6,7 +6,7 @@ import { html, Tooltip, MicroLabel } from './components.js';
 import { useState } from '../../vendor/hooks.module.js';
 import { Img, RichText, GIcon } from './gameComponents.js';
 import { effectIconUrl } from './assetUrls.js';
-import { HexIcon, hexIsMythic } from './hexIcon.js';
+import { HexIcon, hexIsMythic, hexIsLucky, hexEffectText } from './hexIcon.js';
 import { data } from '../data.js';
 import { t, tName, N_ } from '../../../shared/i18n.js';
 import { sentText } from './lang.js';
@@ -72,8 +72,9 @@ export function effectDesc(e) {
 function HexPickRow({ pick, card }) {
   const rarity = pick.rarity || card?.rarity || '';
   const mythic = hexIsMythic(pick.name);
+  const lucky = hexIsLucky(pick.name);
   const tier = mythic ? '神话' : rarity || '海克斯';
-  const presentationClass = mythic ? ' hex-mythic' : '';
+  const presentationClass = mythic ? ' hex-mythic' : lucky ? ' hex-lucky' : '';
   const [open, setOpen] = useState(false);
   const toggle = () => setOpen((v) => !v);
   return html`<div class=${`effects__row effects__row--hex${open ? ' is-open' : ''}`}>
@@ -86,7 +87,7 @@ function HexPickRow({ pick, card }) {
       <span class="hexrow__icon"><${HexIcon} name=${pick.name} rarity=${rarity || '金'} /></span>
       <span class="hexrow__body">
         <span class="hexrow__name">${pick.name}</span>
-        <span class="hexrow__text">${card?.effect || ''}</span>
+        <span class="hexrow__text">${hexEffectText(card?.effect || '')}</span>
       </span>
       <span class="hexrow__tier">${tier}</span>
     </div>` : null}
@@ -108,13 +109,15 @@ export function EffectsList({ effects, hexPicks, ownCommandId = null }) {
     })}
     ${list.map((e, i) => {
       const key = e.viewKey ?? e.id ?? i;
-      return html`<div class="effects__row" key=${key}><${Tooltip} key=${key} placement="bottom" text=${html`<div class="efftip">
+      const progress = strategyProgressModel(e);
+      return html`<div class="effects__row" key=${key}>
+        ${progress ? html`<span class="effect__progress num">${progress.badge}</span>` : null}
+        <${Tooltip} key=${key} placement="bottom" text=${html`<div class="efftip">
         <b>${tName(e.name) || t('效果')}</b><span class="efftip__kind">${t(KIND[e.iconKind] || '')}${e.counterText ? ` · ${bountyCounterText(e)}` : e.counter != null ? ` · ${e.counter}` : ''}</span>
         <${RichText} as="p" text=${effectDesc(e)} />
         <${StrategyProgress} effect=${e} />
       </div>`}>
       <span class=${`effect effect--${e.iconKind || 'x'}`}>
-        ${strategyProgressModel(e) ? html`<span class="effect__progress num">${strategyProgressModel(e).badge}</span>` : null}
         <${Img} src=${effectIconUrl(m, e)} fallback=${html`<${GIcon} name="bolt" />`} />
         ${e.counter != null && e.counter !== '' ? html`<b class="effect__n num">${e.counter}</b>` : null}
       </span>

@@ -14,14 +14,20 @@ export function ReleaseNotesButton() {
 }
 
 function inline(text) {
-  return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^\s)]+\)|https:\/\/[^\s<>"'\u3000-\u303f\uff00-\uffef]+)/g).map((part) => {
+  const tokens = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\([^\s)]+\)|https:\/\/[^\s<>"'()\[\]\u3000-\u303f\uff00-\uffef]+)/g;
+  return text.split(tokens).map((part, index) => {
+    if (index % 2 === 0) return part;
     if (part.startsWith('`')) return html`<code>${part.slice(1, -1)}</code>`;
-    if (part.startsWith('**')) return html`<strong>${part.slice(2, -2)}</strong>`;
-    if (part.startsWith('*')) return html`<em>${part.slice(1, -1)}</em>`;
+    if (part.startsWith('**')) return html`<strong>${inline(part.slice(2, -2))}</strong>`;
+    if (part.startsWith('*')) return html`<em>${inline(part.slice(1, -1))}</em>`;
     const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (link && releaseLink(link[2])) return html`<a href=${releaseLink(link[2])} target="_blank" rel="noopener noreferrer">${link[1]}</a>`;
-    if (part.startsWith('https://') && releaseLink(part)) return html`<a href=${releaseLink(part)} target="_blank" rel="noopener noreferrer">${part}</a>`;
-    return part;
+    if (link) {
+      const href = releaseLink(link[2]);
+      return href ? html`<a href=${href} target="_blank" rel="noopener noreferrer">${link[1]}</a>` : part;
+    }
+    const url = part.replace(/[.,;!?]+$/, '');
+    const href = releaseLink(url);
+    return href ? html`<a href=${href} target="_blank" rel="noopener noreferrer">${url}</a>${part.slice(url.length)}` : part;
   });
 }
 

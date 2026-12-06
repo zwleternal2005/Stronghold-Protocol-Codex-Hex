@@ -21,6 +21,8 @@
 // the promotion reward and random grants pass diyStockEntries (the roll's own tier, DESIGN §30.23). Weighted by its
 // copies like any chess, drawn by that player only.
 
+import { UNBANNABLE_BONDS } from '../../shared/constants.js';
+
 /**
  * Per-match disabled bond set D and banned chess (research 01 A2): D = uniform sample of `core` core bonds and `addon`
  * add-on bonds among weight > 0 bonds that are active in the mode. A visible chess is banned iff every one of its
@@ -32,10 +34,10 @@
  */
 export function drawDisabledBonds(gd, rng) {
   const { core: nCore, addon: nAddon } = gd.bans(gd.difficulty);
-  const staticOff = [...gd.modeInactiveBonds].filter((b) => gd.bond(b)).sort();
+  const staticOff = [...gd.modeInactiveBonds].filter((b) => gd.bond(b) && !UNBANNABLE_BONDS.includes(b)).sort();
   const eligible = gd.bondIds.filter((b) => {
     const bond = gd.bond(b);
-    return bond && Number(bond.weight) > 0 && !gd.modeInactiveBonds.has(b);
+    return bond && Number(bond.weight) > 0 && !gd.modeInactiveBonds.has(b) && !UNBANNABLE_BONDS.includes(b);
   });
   const core = eligible.filter((b) => gd.bond(b).isCore);
   const addon = eligible.filter((b) => !gd.bond(b).isCore);

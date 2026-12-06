@@ -41,10 +41,11 @@
 //   onExpire(session)                      the session was purged (disconnected longer than the window)
 
 import { prepareStateFrame, negotiateStateDelta, resetStateDelta, setStateDeltaRoom } from './stateTransport.js';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import { C2S, validateC2S } from '../shared/protocol.js';
+import { validateLobbyMessage } from '../public/js/roomLobbyProtocol.js';
 import { ERR, ERR_TEXT, NAME_MAX_LEN, PROTOCOL_VERSION } from '../shared/constants.js';
+import { isChatMessage, validateChatMessage } from './chat.js';
 
 /** Tunables (all overridable through the Network / SessionRegistry constructors). */
 export const NET_DEFAULTS = Object.freeze({
@@ -78,9 +79,9 @@ export const NET_DEFAULTS = Object.freeze({
  * start completes at once and clears that seat's 30 s cooldown, and each reroll rebuilds the opening and resends m.public
  * to every connection (server/match/match/setupVote.js, DESIGN §35.47). Any seated player may start it (#860).
  * room.proposeVersion (DESIGN §35.23) stays host-proposed: an accepted proposal by a lone human switches the room's
- * version — every page then downloads that version's data.
+ * version — every page then downloads that version's data. room.list can return the server's entire public directory.
  */
-export const HEAVY_TYPES = new Set(['g.watch', 'room.loadout', 'room.ownership', 'room.diy', 'room.spectate', 'room.setPlugins', 'room.skins', 'room.card', 'room.rerollSetup', 'room.proposeVersion', 'state.resync']);
+export const HEAVY_TYPES = new Set(['g.watch', 'room.loadout', 'room.ownership', 'room.diy', 'room.spectate', 'room.setPlugins', 'plugins.preview', 'room.skins', 'room.card', 'room.rerollSetup', 'room.proposeVersion', 'state.resync', 'room.list']);
 
 /** Close codes (see header). */
 export const CLOSE = Object.freeze({ REPLACED: 4001, HELLO_TIMEOUT: 4002, POLICY: 1008, SHUTDOWN: 1001 });
@@ -378,15 +379,16 @@ const STRIP_RE = new RegExp('[' + STRIP_RANGES.map(([a, b]) => (a === b ? hexEsc
 const LONE_SURROGATE_RE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 
 /**
- * Normalize a nickname: strip control/invisible characters and lone surrogates, collapse whitespace,
- * trim, cap at NAME_MAX_LEN code points. Returns null when nothing printable remains.
+ * Normalize a display name: strip control/invisible characters and lone surrogates, collapse whitespace,
+ * trim, and cap the number of code points. Returns null when nothing printable remains.
  * @param {unknown} raw
+ * @param {number} [maxLength]
  * @returns {string | null}
  */
-export function sanitizeName(raw) {
+export function sanitizeName(raw, maxLength = NAME_MAX_LEN) {
   if (typeof raw !== 'string') return null;
   let s = raw.normalize('NFC').replace(LONE_SURROGATE_RE, '').replace(/\s+/g, ' ').replace(STRIP_RE, '').replace(/ {2,}/g, ' ').trim();
-  s = [...s].slice(0, NAME_MAX_LEN).join('').trim();
+  s = [...s].slice(0, maxLength).join('').trim();
   return s.length > 0 ? s : null;
 }
 
@@ -413,6 +415,14 @@ export function normalizeIp(raw) {
     if (g && g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) s = `${g[6] >> 8}.${g[6] & 255}.${g[7] >> 8}.${g[7] & 255}`;
   }
   return isIP(s) ? s : '';
+}
+
+/** Normalize one game peer address, keeping IPv6 bans exact and ignoring a socket's interface scope. */
+export function normalizePeerIp(raw) {
+  if (typeof raw !== 'string' || !isIP(raw)) return '';
+  const ip = normalizeIp(raw);
+  // URL applies the same canonical IPv6 spelling to expanded, compressed and IPv4-embedded forms.
+  return isIP(ip) === 6 ? new URL(`http://[${ip}]/`).hostname.slice(1, -1) : ip;
 }
 
 /** Expand an IPv6 address into 8 numeric groups (null when malformed). @param {string} ip */
@@ -505,10 +515,12 @@ export function clientAddress(req, trustProxy = NET_DEFAULTS.trustProxy) {
 
 /** Per-socket state. */
 class Connection {
-  /** @param {import('ws').WebSocket} ws @param {{ ip: string, key: string | null }} addr @param {number} now @param {typeof NET_DEFAULTS} opts */
-  constructor(ws, addr, now, opts) {
+  /** @param {import('ws').WebSocket} ws @param {{ ip: string, key: string | null }} addr @param {number} now @param {typeof NET_DEFAULTS} opts @param {string} peerIp */
+  constructor(ws, addr, now, opts, peerIp) {
     this.ws = ws;
+    this.id = randomUUID();
     this.ip = addr.ip;
+    this.peerIp = peerIp;
     /** @type {string | null} per-network limit key (see clientAddress) */
     this.key = addr.key;
     this.openedAt = now;
@@ -517,10 +529,12 @@ class Connection {
     this.session = null;
     this.bucket = new TokenBucket(opts.ratePerSec, opts.rateBurst, now);
     this.heavy = new TokenBucket(opts.heavyPerSec, opts.heavyBurst, now);
+    this.chatQueries = new TokenBucket(2, 4, now);
     this.dropWindowAt = now;
     this.drops = 0;
     /** true once the server initiated the close; frames still in flight are ignored */
     this.closing = false;
+    this.moderated = false;
   }
 
   /** Server-initiated close (never throws). Later frames from this socket are ignored. */
@@ -532,6 +546,7 @@ class Connection {
 
 /** Frames larger than this are not parsed just to echo a rid on a RATE error (CPU guard). */
 const PEEK_RID_MAX_BYTES = 2048;
+const CHAT_QUERY_TYPES = new Set(['chat.state', 'chat.players']);
 
 /** Owns every live socket; turns frames into validated messages for the handler. */
 export class Network {
@@ -550,6 +565,10 @@ export class Network {
     this.log = log;
     this.now = now;
     this.opts = { ...NET_DEFAULTS, ...options };
+    /** @type {import('./chat.js').ChannelChat | null} */
+    this.chat = null;
+    /** @type {(address: string) => boolean} */
+    this.isPeerBanned = () => false;
     /** @type {Map<import('ws').WebSocket, Connection>} */
     this.conns = new Map();
     /** @type {Map<string, number>} open sockets per client network key */
@@ -565,22 +584,48 @@ export class Network {
   /** Number of open sockets. */
   get connectionCount() { return this.conns.size; }
 
+  /** Authenticated connections, each with ownership of its session's currently open socket. */
+  *onlineConnections() {
+    for (const conn of this.conns.values()) {
+      if (!conn.closing && conn.ws.readyState === WS_OPEN && conn.session?.connected && conn.session.ws === conn.ws) {
+        yield conn;
+      }
+    }
+  }
+
+  /** Authenticated sessions, once per currently attached open socket. */
+  *onlineSessions() {
+    for (const conn of this.onlineConnections()) yield conn.session;
+  }
+
+  /** Close one current socket after the lobby has removed its membership. */
+  closeForModeration(conn, reason) {
+    if (this.conns.get(conn.ws) !== conn) return;
+    conn.moderated = true;
+    if (!conn.closing) conn.close(CLOSE.POLICY, reason);
+  }
+
   /** Number of authenticated sessions bound to a live socket (what the online cap counts). */
   get onlineCount() {
     let n = 0;
-    for (const conn of this.conns.values()) {
-      if (conn.session?.connected && conn.session.ws === conn.ws) n++;
-    }
+    for (const session of this.onlineSessions()) n++;
     return n;
+  }
+
+  broadcastChatAnnouncement(announcement) {
+    const msg = { t: 'chat.announcement', announcement };
+    const encoded = encode(msg);
+    for (const session of this.onlineSessions()) send(session.ws, msg, encoded);
   }
 
   /**
    * Upgrade-time admission check (server/http/websocket.js): null to accept, otherwise the reason to refuse.
    * @param {import('node:http').IncomingMessage} req
-   * @returns {null | 'shutdown' | 'full' | 'per-address'}
+   * @returns {null | 'shutdown' | 'banned' | 'full' | 'per-address'}
    */
   admission(req) {
     if (this.closed) return 'shutdown';
+    if (this.isPeerBanned(normalizePeerIp(req?.socket?.remoteAddress))) return 'banned';
     if (this.conns.size >= this.opts.maxConnections) return 'full';
     const { key } = clientAddress(req, this.opts.trustProxy);
     const cap = this.opts.maxConnectionsPerAddr;
@@ -595,7 +640,12 @@ export class Network {
    */
   handleConnection(ws, req) {
     if (this.closed) { try { ws.close(CLOSE.SHUTDOWN, 'server shutdown'); } catch { /* ignore */ } return; }
-    const conn = new Connection(ws, clientAddress(req, this.opts.trustProxy), this.now(), this.opts);
+    const peerIp = normalizePeerIp(req?.socket?.remoteAddress);
+    if (this.isPeerBanned(peerIp)) {
+      try { ws.close(CLOSE.POLICY, 'address banned'); } catch { /* ignore */ }
+      return;
+    }
+    const conn = new Connection(ws, clientAddress(req, this.opts.trustProxy), this.now(), this.opts, peerIp);
     this.conns.set(ws, conn);
     if (conn.key) this.connsPerKey.set(conn.key, (this.connsPerKey.get(conn.key) || 0) + 1);
     ws.on('message', (data, isBinary) => {
@@ -633,13 +683,8 @@ export class Network {
     let msg;
     try { msg = JSON.parse(data.toString('utf8')); } catch { this.reply(conn, errorMsg(ERR.BAD_MSG, undefined, 'invalid json')); return; }
     const rid = msg && typeof msg === 'object' ? msg.rid : undefined;
-    // Own-property check first: validateC2S alone would accept inherited keys like "constructor".
-    if (!msg || typeof msg !== 'object' || Array.isArray(msg) || typeof msg.t !== 'string' || !Object.hasOwn(C2S, msg.t)) {
-      const t = msg && typeof msg === 'object' ? String(msg.t).slice(0, 32) : typeof msg;
-      this.reply(conn, errorMsg(ERR.BAD_MSG, rid, `unknown type ${t}`));
-      return;
-    }
-    const reason = validateC2S(msg);
+    const chat = this.chat && isChatMessage(msg) ? this.chat : null;
+    const reason = chat ? validateChatMessage(msg, validRid) : validateLobbyMessage(msg);
     if (reason) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, reason)); return; }
 
     if (msg.t === 'ping') {
@@ -651,6 +696,7 @@ export class Network {
     if (msg.t === 'hello') { this.onHelloMsg(conn, msg, now); return; }
     if (!conn.session) { this.reply(conn, errorMsg(ERR.BAD_MSG, rid, 'hello required')); return; }
     if (HEAVY_TYPES.has(msg.t) && !conn.heavy.take(now)) { this.reply(conn, errorMsg(ERR.RATE, rid, `${msg.t} too often`)); return; }
+    if (chat && CHAT_QUERY_TYPES.has(msg.t) && !conn.chatQueries.take(now)) { this.reply(conn, errorMsg(ERR.RATE, rid)); return; }
 
     // A client that missed a delta asks for a full frame (shared/stateDelta.js StateReceiver). Dropping the baseline is
     // the point: the next frame of every state channel is then a full one, which is what restores the client. The state
@@ -666,7 +712,8 @@ export class Network {
     try {
       // client-side combat reports (b.progress / b.result, DESIGN §14) belong to the running match like 'g.*' intents:
       // handed to the lobby's match router when the handler has one (server/lobby.js routeGame)
-      if (msg.t.startsWith('b.') && typeof this.handler.routeGame === 'function') res = this.handler.routeGame(conn.session, msg);
+      if (chat) res = chat.handle(conn.session, msg, now);
+      else if (msg.t.startsWith('b.') && typeof this.handler.routeGame === 'function') res = this.handler.routeGame(conn.session, msg);
       else res = this.handler.onMessage(conn.session, msg);
     } catch (e) {
       this.log.error(`[net] handler crashed on ${msg.t}`, e);
@@ -686,8 +733,7 @@ export class Network {
   }
 
   /**
-   * The direct reply to a handled message: `error` (with the ERR code) or `ok` when the request carried a rid. Never
-   * throws (a socket closed meanwhile simply gets nothing).
+   * The direct reply to a handled message: `error`, `room.list` or `ok`. Never throws if the socket closed meanwhile.
    * @param {Connection} conn @param {any} msg @param {unknown} rid @param {any} res the handler's result
    */
   answer(conn, msg, rid, res) {
@@ -697,7 +743,9 @@ export class Network {
       // surface as an error toast in the browser)
       if (msg.t === 'b.progress' && !validRid(rid)) return;
       this.reply(conn, errorMsg(isErrCode(res.error) ? res.error : ERR.INTERNAL, rid, res.detail));
-    } else if (validRid(rid)) this.reply(conn, { t: 'ok', rid });
+    } else if (msg.t === 'room.list' && Array.isArray(res?.reply?.rooms)) {
+      this.reply(conn, { t: 'room.list', ...(validRid(rid) ? { rid } : {}), rooms: res.reply.rooms });
+    } else if (validRid(rid)) this.reply(conn, res && typeof res === 'object' && res.reply && typeof res.reply === 'object' ? { ...res.reply, t: 'ok', rid } : { t: 'ok', rid });
   }
 
   /** @param {Connection} conn @param {any} msg @param {number} now */
@@ -755,6 +803,7 @@ export class Network {
     let extra = null;
     try { extra = this.handler.welcomeInfo?.() ?? null; } catch (e) { this.log.error('[net] welcomeInfo crashed', e); }
     const welcome = { ...(extra && typeof extra === 'object' ? extra : null), t: 'welcome', playerId: session.playerId, token: session.token, name: session.name, serverNow: now, version: PROTOCOL_VERSION, resumed };
+    if (this.chat) welcome.features = { ...welcome.features, channelChat: true };
     if (session.aiTakeoverFrom) { welcome.takeoverFrom = session.aiTakeoverFrom; session.aiTakeoverFrom = null; }
     if (validRid(rid)) welcome.rid = rid;
     this.reply(conn, welcome);

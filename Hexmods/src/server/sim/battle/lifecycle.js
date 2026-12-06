@@ -81,7 +81,10 @@ export class BattleLifecycle {
       this._phase('scheduled', () => this._runScheduled());
       this._phase('spawns', () => this._processSpawns());
       this._phase('dp', () => {
-        for (const ps of this.players) ps.dp = Math.min(this.flags.dpMax, ps.dp + this.flags.dpPerSec * dt);
+        for (const ps of this.players) {
+          // 无限费用（房间设置 infiniteCost）：部署费用始终停在 dpMax（99），敌人的掉费效果也拉不下来
+          ps.dp = this.flags.dpInfinite ? this.flags.dpMax : Math.min(this.flags.dpMax, ps.dp + this.flags.dpPerSec * dt);
+        }
       });
       this._phase('buffs', () => this._tickBuffs(dt));
       // Allies whose attack comes off cooldown this tick keep the target they have now, before enemies move.
@@ -92,7 +95,7 @@ export class BattleLifecycle {
         const list = this.enemies;
         for (let i = 0, n = list.length; i < n && !this._endReq; i++) {
           const e = list[i];
-          if (!e.alive) continue;
+          if (!e.alive || e.kind === 'device') continue; // fixed hostile stage devices also live outside the road rect
           try { updateEnemy(this, e, dt); } catch (err) { this._internalError('updateEnemy', err); }
           this._clampPos(e);
         }
@@ -177,7 +180,7 @@ export class BattleLifecycle {
   /** Is any enemy still alive? (Checked every tick; a plain loop instead of a per-tick `some` closure.) */
   _anyEnemyAlive() {
     const list = this.enemies;
-    for (let i = 0; i < list.length; i++) if (list[i].alive) return true;
+    for (let i = 0; i < list.length; i++) if (list[i].alive && list[i].kind !== 'device') return true;
     return false;
   }
 

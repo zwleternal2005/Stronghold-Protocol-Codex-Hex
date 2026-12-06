@@ -32,7 +32,8 @@ test('自然候选遵守首次盟约、禁用、互斥、回合与兜底规则',
   assert.equal(drawOnly(['炎小队增援'])?.name, '炎小队增援');
   assert.equal(drawOnly(['炎小队增援'], 5), null);
   match.disabledBonds = ['炎'];
-  assert.equal(drawOnly(['炎小队增援']), null);
+  // 0.1.7：本局禁用盟约不再锁死盟约卡（被禁用的盟约也要能由海克斯点亮）
+  assert.equal(drawOnly(['炎小队增援'])?.name, '炎小队增援');
   match.disabledBonds = [];
   ps.hexPicks = [{ name: '阿戈尔小队增援' }];
   assert.equal(drawOnly(['炎小队增援']), null);

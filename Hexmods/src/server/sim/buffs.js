@@ -45,6 +45,9 @@ export const FLAG_KEYS = Object.freeze([
   // 自缚 (the unit's own immobility: 守墓石像's 转换模式, the 自缚 leaders) beside its `noMove` — 束缚 sets noMove too, and
   // only 自缚 makes a unit "不视为可达目标" for 余 S2's teleport (PRTS 余 S2 备注)
   'selfBound', 'healFree', 'stealthOff',
+  // 放逐 (PRTS 异常效果 ISOLATE, 克莱门莎 S2's cabin): its 无法行动 part — the unit derives `stun` (units.js), the renderer
+  // shows no 晕眩 icon for it (snapshot.js flagsOf; PRTS gives 无法行动 no icon)
+  'exile',
   // 缚地 (status `groundbind`): an enemy air unit counts as a ground unit meanwhile (Unit.isFlying)
   'groundbind',
 ]);
@@ -189,6 +192,30 @@ export function makeBuff(b) {
 }
 
 /**
+ * 0.2.0 无尽叠层：Πmul 在层数很高时会乘出 Infinity（1.5^1700 已接近 double 上限），一旦某条倍率变成
+ * Infinity，所有读它的地方——ATK 聚合、`dmgDealtMul`、`dmgTakenMul`——要么把整条属性打回基础值，
+ * 要么在 `calculateBaseDamage` 里被判非有限后归零，表现都是「叠得越高越没伤害」。
+ * 这里把累积步进饱和到 `MUL_CEIL`，让溢出变成「极大的有限值」而不是污染整条链路。
+ */
+const MUL_CEIL = 1e300;
+const satMul = (v) => (v > MUL_CEIL ? MUL_CEIL : v < -MUL_CEIL ? -MUL_CEIL : v);
+/**
+ * `powi` runs in double-double; past ~1e308 its internal product goes to NaN rather than Infinity, and a single
+ * `1.5^1760` then poisons the whole `mul` entry. Saturate by magnitude instead: a multiplier that blew past the
+ * ceiling is "as large as we can represent", not "unknown".
+ */
+const powCapped = (v, n) => {
+  if (n === 1) return v;
+  const p = powi(v, n);
+  if (Number.isFinite(p)) return p;
+  const sign = v < 0 && n % 2 !== 0 ? -1 : 1;
+  const mag = Math.abs(v);
+  if (mag > 1) return sign * MUL_CEIL;
+  if (mag < 1) return 0;
+  return sign;
+};
+
+/**
  * Compute aggregated modifiers of a buff list. Returns `{ add: {k: sum}, mul: {k: product}, flags: {k: bool}, shield,
  * permRangeExtend }` — permRangeExtend = the rangeExtend of persistent never-expiring buffs (talents, modules: part of
  * the initial range, Battle._refreshRange).
@@ -210,7 +237,7 @@ export function aggregateMods(buffs) {
         const v = m[k];
         if (typeof v !== 'number' || !Number.isFinite(v)) continue;
         if (k === 'shield') continue;
-        if (k.endsWith('Mul')) mul[k] = (mul[k] ?? 1) * (st === 1 ? v : powi(v, st));
+        if (k.endsWith('Mul')) mul[k] = satMul((mul[k] ?? 1) * powCapped(v, st));
         else if ((k === 'dodgePhys' || k === 'dodgeArts') && v > 0) {
           const p = Math.min(1, v);
           const d = dodge[k];

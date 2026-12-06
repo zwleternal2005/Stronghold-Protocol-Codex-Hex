@@ -1,6 +1,6 @@
 // server/match/player/items.js — PlayerState methods: items — g.equip (default 2 slots; per-form equipSlotNum overrides;
-// consume-on-equip items), g.art (Arts on a tile, rotated by the facing), g.destroy (hand / temp items; equipped
-// ones are locked) and g.unequip (DESIGN §34.15, only when the room's unequip rule is allow).
+// consume-on-equip items), g.art (Arts on a tile, rotated by the facing), g.destroy (sell any owned item for 1 fund)
+// and g.unequip (DESIGN §34.15, only when the room's unequip rule is allow).
 // Installed on PlayerState.prototype by server/match/PlayerState.js (a method container: never instantiated; `this` is
 // the player state).
 
@@ -170,17 +170,14 @@ export class PlayerItems {
     return OK;
   }
 
-  /**
-   * g.destroy {uid}: an item in the hand / temp (Arts included). Equipped items are locked (research 04 §2 / addendum:
-   * they leave the operator only on promotion, merge or sale); replacing one is g.equip's `replaceUid`.
-   */
+  /** g.destroy {uid}: 原销毁操作统一出售装备（含精锐、消耗类及已配发装备），固定获得 1 资金。 */
   destroy(uid) {
     const g = this._gate(); if (g) return g;
     const loc = this.find(uid);
     if (!loc || loc.piece.kind !== 'item') return fail(ERR.BAD_TARGET, 'only items can be destroyed');
-    if (loc.area === 'equipped') return fail(ERR.BAD_TARGET, 'equipped items are locked');
     this._detach(loc);
     this.releaseItemStock(loc.piece);
+    this.addFunds(1, { reason: 'itemSell' });
     this.m.dispatchItem(this, loc.piece, loc.holder || null, 'onDestroy', { item: loc.piece, holder: loc.holder || null, reason: 'player' });
     this.recompute();
     return OK;
@@ -189,7 +186,7 @@ export class PlayerItems {
   /**
    * g.unequip {itemUid}: during PREP, while the seat is not ready, move one equipped item back to the hand
    * (right→left), else into a free hole of the visible temporary window. Neither free: HAND_FULL and nothing moves.
-   * The official rule returns the same lock as destroy. Bots never send this.
+   * The official rule keeps unequip locked; selling through g.destroy remains available. Bots never send this.
    * [ASSUMED] shares the existing prep-intent ready lock; hidden temp overflow is not a free slot. Never calls stow.
    */
   unequip(itemUid) {
