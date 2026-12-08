@@ -350,8 +350,7 @@ export default {
             battle.off(dh);
           } finally { h.mem.mcnistLock = false; }
           if (!sk || !sk.active || sk.id !== S2 || !(sk.ammoLeft > 0) || !h.alive) return;
-          sk.ammoLeft--;
-          battle.emit('ammoUsed', { unit, left: sk.ammoLeft, skill: sk });
+          sk.useAmmo();
           if (sk.ammoLeft <= 0) sk.end('ammo');
           grantBarrier(battle, unit, h, S2_KEY, num(b2.hp_ratio));   // the last bullet's 屏障 outlives the skill
         }, { owner: unit, priority: -50 });

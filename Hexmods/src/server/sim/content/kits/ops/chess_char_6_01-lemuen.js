@@ -171,8 +171,7 @@ function lemuen(bb, chess, def) {
           sortEnemyTargets(battle, unit, cands, 'lowDef');
           A = m.lemAim = { e: cands[0], t: 0 };
           battle.addBuff(unit, { key: 'lemuen:aim', flags: { disarm: true } }); // aiming: no normal attack meanwhile
-          skill.ammoLeft--;                                                      // "消耗子弹对其瞄准"
-          battle.emit('ammoUsed', { unit, left: skill.ammoLeft, skill });
+          skill.useAmmo();                                                      // "消耗子弹对其瞄准"
           battle.fx('lock', { x: A.e.x, y: A.e.y, id: A.e.id, src: unit.id });
         }
         A.t += dt;
@@ -215,8 +214,7 @@ function lemuen(bb, chess, def) {
         m.lemAcc -= aim;
         m.lemLocks.push({ e, x: e.x, y: e.y });
         battle.fx('lock', { x: e.x, y: e.y, id: e.id, src: unit.id, hold: 1 });
-        skill.ammoLeft--;
-        battle.emit('ammoUsed', { unit, left: skill.ammoLeft, skill });
+        skill.useAmmo();
         if (skill.active && skill.ammoLeft <= 0) skill.end('ammo');
       },
       onEnd({ battle, unit, reason }) {

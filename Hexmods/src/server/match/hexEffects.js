@@ -1,6 +1,13 @@
-import { HEX_CATALOG, hexBondCardBlocked } from '../../shared/hexCatalog.js';
+import { HEX_CATALOG, hexBondCardBlocked, LONE_WOLF_CARD, LONE_WOLF_CHAR, LONE_WOLF_DAMAGE, LONE_WOLF_LAYERS, YAN_SEASONS_REWARDS, YAN_SEASONS_SPRING_MULTIPLIER } from '../../shared/hexCatalog.js';
+import { PHASE } from '../../shared/constants.js';
+import { parseKey } from './board.js';
 import { pieceBonds, WUXIANG_EXCLUDED_BOND, subBondIdsOf } from './bondsMeta.js';
 import { morphBodyId } from './player/morphShop.js';
+import {
+  LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_BOND, LATERANO_TWINS_CARD,
+  LATERANO_TWINS_ELITE_AMMO, LATERANO_TWINS_LEMUEN_CHAR, LATERANO_TWINS_LUCKY_AMMO, LATERANO_TWINS_UNLOCK_AMMO, LATERANO_TWINS_VERSION,
+  YAN_SEASONS_BOND, YAN_SEASONS_CARD, YAN_SEASONS_CHONGYUE_ID, YAN_SEASONS_WANG_BAND,
+} from '../../shared/diy.js';
 
 const cards = HEX_CATALOG.map((card, i) => ({ ...card, id: `hex_${i}` }));
 const byName = new Map(cards.map(card => [card.name, card]));
@@ -18,9 +25,9 @@ const PURSE = { '花到上头': [3, 1, 0], '花到上头++': [8, 2, 0] };
 const PAGER_ITEM = 'chess_item_4_01_e_a'; // 寻呼模块（items.json, tier 4）
 // 引火成书 / 重锤回响 的赠与盟约
 const GIFT_BOND = { '引火成书': 'yanShip', '重锤回响': 'victoriaShip' };
-// 魔王冠冕：总加成 = 50% + 1%×完美 − 2%×非完美，下限 15%，无上限（用户 2026-11-18 确认）。
+// 魔王冠冕：总加成 = 50% + 3%×完美 − 2%×非完美，下限 15%，无上限。
 const CROWN_BASE = 50;
-const CROWN_GAIN = 1;
+const CROWN_GAIN = 3;
 const CROWN_LOSS = 2;
 const CROWN_MIN = 15;
 
@@ -54,7 +61,7 @@ export function hexCrownPct(ps) {
   return Math.max(CROWN_MIN, Number(crown.pct) || CROWN_BASE);
 }
 
-/** 每场自己的普通战斗结算后调用一次：完美 +1%，非完美 −2%，不低于 15%。 */
+/** 每场自己的普通战斗结算后调用一次：完美 +3%，非完美 −2%，不低于 15%。 */
 export function settleHexCrown(ps, perfect) {
   if (!hexOwned(ps, '魔王冠冕')) return null;
   const crown = (state(ps).crown ||= { pct: CROWN_BASE });
@@ -233,13 +240,161 @@ function state(ps) {
   return ps.hexEffectState ||= {};
 }
 
+const LONE_WOLF_ALTER_CHAR = 'char_1038_whitw2';
+const SIRACUSA_BOND = 'siracusaShip';
+
+function isRegularLappland(gd, id) {
+  const rec = gd.chess(id);
+  return rec?.charId === LONE_WOLF_CHAR && !rec.isDiy;
+}
+
+function loneWolfEliteIds(gd) {
+  const golden = charId => {
+    const base = gd.visibleChess.find(id => gd.chess(id)?.charId === charId);
+    const id = base && gd.goldenIdOf(base);
+    return id && gd.isGolden(id) && gd.chess(id)?.charId === charId ? id : null;
+  };
+  return { regular: golden(LONE_WOLF_CHAR), alter: golden(LONE_WOLF_ALTER_CHAR) };
+}
+
+export function hexLoneWolfAvailable(gd) {
+  const { regular, alter } = loneWolfEliteIds(gd);
+  return !!(regular && alter);
+}
+
+export function creditLoneWolfDamage(ps, battlePlayer) {
+  const wolf = ps.hexEffectState?.loneWolf;
+  const input = battlePlayer?.input;
+  if (!wolf || wolf.transformed || wolf.lastCombatRound === ps.m.round || !input?.hexPicks?.includes(LONE_WOLF_CARD)) return;
+  wolf.lastCombatRound = ps.m.round;
+  const lapplands = new Map();
+  for (const u of [...(input.units || []), ...(input.bench || [])]) {
+    if (u.kind === 'chess' && Number.isInteger(u.uid) && !u.standIn && !u.diy && isRegularLappland(ps.gd, u.chessId)) {
+      lapplands.set(u.uid, u.chessId);
+    }
+  }
+  for (const u of battlePlayer.units || []) {
+    if (u.kind !== 'op' || !lapplands.has(u.uid) || lapplands.get(u.uid) !== u.defId) continue;
+    const damage = u.stats?.dmg;
+    if (Number.isFinite(damage) && damage > 0) wolf.damage += damage;
+  }
+}
+
+export function updateHexLoneWolf(ps) {
+  const wolf = ps.hexEffectState?.loneWolf;
+  if (!wolf || wolf.transformed || !ps.alive) return;
+  if (ps.bonds[SIRACUSA_BOND]?.active && (ps.layers[SIRACUSA_BOND] || 0) >= LONE_WOLF_LAYERS) {
+    wolf.layersReached = true;
+  }
+  if (!wolf.layersReached || wolf.damage < LONE_WOLF_DAMAGE || [PHASE.COMBAT, PHASE.UNITE].includes(ps.m.phase)) return;
+  const isEligible = p => p?.kind === 'chess' && p.id === wolf.regularId;
+  const gift = ps.find(wolf.uid)?.piece;
+  const target = isEligible(gift) ? gift : ps.allChess().find(isEligible);
+  if (!target) return;
+  wolf.transformed = true;
+  ps.returnCopies(target);
+  ps.removeTokensOf(target.uid);
+  target.id = wolf.alterId;
+  const loc = ps.find(target.uid);
+  if (loc?.area === 'board') {
+    const [r, c] = parseKey(loc.key);
+    if (ps._legal(target, r, c)) ps.grantTokensFor(target);
+    else {
+      ps._detach(loc);
+      ps.stow(target);
+    }
+  }
+  ps.recompute();
+}
+
+const YAN_BOND = 'yanShip';
+const YAN_SEASONS_MEMBERS = new Set(YAN_SEASONS_REWARDS.map(([, name]) => name).concat('重岳'));
+
+export function hexYanSeasonsBlocked(ps, name) {
+  return name === YAN_SEASONS_CARD && ps.bandId === YAN_SEASONS_WANG_BAND;
+}
+
+export function hexYanSeasonsState(ps) {
+  if (hexYanSeasonsBlocked(ps, YAN_SEASONS_CARD) || !hexOwned(ps, YAN_SEASONS_CARD)) return null;
+  return state(ps).yanSeasons ||= { kills: 0, granted: false, lastPrepStart: 0, lastPrepEnd: 0 };
+}
+
+// Count only deployed operators and their actual Yan membership. Harmony and other virtual count bonuses do not enter.
+function yanSeasonsFormation(ps) {
+  const yanNames = new Set();
+  const members = new Set();
+  let yanPieces = 0;
+  for (const piece of ps.board.values()) {
+    if (piece?.kind !== 'chess') continue;
+    const name = ps.gd.chess(piece.id)?.name;
+    if (!name) continue;
+    if (YAN_SEASONS_MEMBERS.has(name) && (name !== '重岳' || piece.id === YAN_SEASONS_CHONGYUE_ID)) members.add(name);
+    if (pieceBonds(ps.gd, piece, ps.m?.rules).includes(YAN_BOND)) {
+      yanNames.add(name);
+      yanPieces++;
+    }
+  }
+  const rank = members.size;
+  return { rank, winter: rank === 4 && yanNames.size >= 9, yanPieces };
+}
+
+// Four Seasons exists only in the holder's display rows and its dedicated battle modifier.
+export function hexYanSeasonsBondView(ps, rows) {
+  if (hexYanSeasonsState(ps)) {
+    const { rank, winter } = yanSeasonsFormation(ps);
+    rows.push({ bondId: YAN_SEASONS_BOND, count: rank, tier: rank, active: rank > 0, layers: 0, thresholds: [1, 2, 3, 4], winter });
+  }
+  return rows;
+}
+
+export function hexYanSeasonsBattleMods(ps) {
+  if (!hexYanSeasonsState(ps)) return null;
+  const { rank, winter } = yanSeasonsFormation(ps);
+  const groups = Math.floor((ps.layers[YAN_BOND] || 0) / 4);
+  return { rank, winter, chongyueAtkPct: groups / 100, chongyueAspd: groups * 2 };
+}
+
+// This is an instance promotion, never a new shop / catalog tier for the base record.
+export function yanSeasonsPromotedTier(piece) {
+  return piece?.kind === 'chess' && piece.id === YAN_SEASONS_CHONGYUE_ID && piece.meta?.yanSeasonsPromoted === true ? 7 : undefined;
+}
+
+export function settleHexYanSeasons(ps, kills, chongyue) {
+  const s = hexYanSeasonsState(ps);
+  if (!s || !Number.isSafeInteger(kills) || kills <= 0 || kills > 1e5) return;
+  const before = s.kills;
+  s.kills += kills;
+  const finalThreshold = YAN_SEASONS_REWARDS.at(-1)[0];
+  if (before < finalThreshold && s.kills >= finalThreshold && chongyue?.kind === 'chess' && chongyue.id === YAN_SEASONS_CHONGYUE_ID) {
+    (chongyue.meta ||= {}).yanSeasonsPromoted = true;
+  }
+  for (const [threshold, name] of YAN_SEASONS_REWARDS) {
+    if (before >= threshold || s.kills < threshold) continue;
+    const id = ps.gd.visibleChess.find(id => ps.gd.chess(id)?.name === name);
+    if (id) ps.acquireChess(id, { source: 'hex', fromPool: false, ignoreBan: true });
+  }
+  ps.dirty();
+}
+
+function grantYanSeasonsOperator(match, ps) {
+  const filter = id => {
+    const rec = ps.gd.chess(id);
+    return !rec?.hideInShop && !rec?.shopExcluded && rec?.bonds?.includes(YAN_BOND) && !match.chessExcluded(rec);
+  };
+  const drawn = match.pool.roll(match.rngShop, { maxTier: ps.shop.level, filter });
+  const id = drawn || rollDisabledBondChess(match, ps, YAN_BOND);
+  const granted = id && ps.acquireChess(id, { source: 'hex', fromPool: !!drawn, ignoreBan: !drawn }) ? [id] : [];
+  return { name: YAN_SEASONS_CARD, status: granted.length ? 'applied' : 'partial', granted,
+    ...(!granted.length ? { reason: 'no-eligible-chess' } : {}) };
+}
+
 // ── v0.1.6 幸运刷新 ────────────────────────────────────────────────────────
 // 幸运刷新是独立的刷新库存：消耗时不花资金、不占免费刷新次数（用户 2026-11-21 拍板）。
 // 幸运儿 / 量贩式幸运 / 奇迹中的幸运 只把一次普通刷新「变成」幸运刷新，那次刷新照常结算。
 export const LUCKY_BULK_BASE = 0.15;
 export const LUCKY_BULK_STEP = 0.10;
 export const LUCKY_MIRACLE_CHANCE = 1 / 6; // 16.6%
-export const LUCKY_CHILD_REFRESHES = 2;
+export const LUCKY_CHILD_REFRESHES = 3;
 
 /** 量贩式幸运：刷新费用 +1（经济层 refreshPriceOf 使用）。 */
 export function hexRefreshSurcharge(ps) {
@@ -311,7 +466,89 @@ function fixedHexRewards(gd, cardName) {
   return cache.get(cardName);
 }
 
+export function hexLateranoTwinsState(ps) {
+  if (!hexOwned(ps, LATERANO_TWINS_CARD) || ps.gd.raw.config?.version?.id !== LATERANO_TWINS_VERSION) return null;
+  return ps.hexEffectState?.lateranoTwins || null;
+}
+
+function lateranoTwinsMask(ps, units) {
+  let mask = 0;
+  for (const u of units) {
+    if (u.kind !== 'chess' || u.standIn || u.diy) continue;
+    if (u.chessId === LATERANO_TWINS_ANGEL_ID || u.chessId === LATERANO_TWINS_ANGEL_ELITE_ID) mask |= 2;
+    else if (ps.gd.chess(u.chessId)?.charId === LATERANO_TWINS_LEMUEN_CHAR) mask |= 1;
+  }
+  return mask;
+}
+
+export function hexLateranoTwinsBattleMods(ps, units) {
+  const s = hexLateranoTwinsState(ps);
+  return s ? { ammoSpent: s.ammoSpent, mask: lateranoTwinsMask(ps, units) } : null;
+}
+
+export function hexLateranoTwinsView(ps) {
+  const s = hexLateranoTwinsState(ps);
+  if (!s) return null;
+  const units = [...ps.board.values()].map(p => ({ kind: p.kind, chessId: p.id, standIn: ps.fieldsStandIn(p.id), diy: ps.gd.chess(p.id)?.isDiy }));
+  const { ammoSpent, lemuenSpent, angelSpent, angelGranted, angelPromoted, pendingLucky } = s;
+  return { ammoSpent, lemuenSpent, angelSpent, angelGranted, angelPromoted, pendingLucky, mask: lateranoTwinsMask(ps, units) };
+}
+
+export function hexLateranoTwinsBondView(ps, bonds, twins = hexLateranoTwinsView(ps)) {
+  if (!twins) return bonds;
+  const count = (twins.mask & 1) + ((twins.mask >> 1) & 1);
+  return [...bonds, { id: LATERANO_TWINS_BOND, bondId: LATERANO_TWINS_BOND, tier: count, count, active: count > 0,
+    layers: Math.floor(twins.ammoSpent / 2), thresholds: [1, 2], mask: twins.mask }];
+}
+
+export function creditHexLateranoTwins(ps, player) {
+  const s = hexLateranoTwinsState(ps);
+  const input = player?.input;
+  const mods = input?.hexMods?.lateranoTwins;
+  const totals = player?.lateranoTwins;
+  if (!s || s.lastCombatRound === ps.m.round || !mods?.mask || !totals || mods.mask !== lateranoTwinsMask(ps, input.units || [])) return;
+  const { ammoSpent, lemuenSpent, angelSpent } = totals;
+  if (![ammoSpent, lemuenSpent, angelSpent].every(n => Number.isSafeInteger(n) && n >= 0)
+    || lemuenSpent + angelSpent > ammoSpent || (lemuenSpent && !(mods.mask & 1)) || (angelSpent && !(mods.mask & 2))) return;
+  s.lastCombatRound = ps.m.round;
+  s.ammoSpent += ammoSpent;
+  s.lemuenSpent += lemuenSpent;
+  s.pendingLucky += Math.floor((s.angelSpent + angelSpent) / LATERANO_TWINS_LUCKY_AMMO) - Math.floor(s.angelSpent / LATERANO_TWINS_LUCKY_AMMO);
+  s.angelSpent += angelSpent;
+  ps.dirty();
+}
+
+/** Resolve earned pieces once the personal combat and any following defence have completed. */
+export function settleHexLateranoTwins(ps) {
+  const s = hexLateranoTwinsState(ps);
+  if (!s) return;
+  if (!s.angelGranted && s.lemuenSpent >= LATERANO_TWINS_UNLOCK_AMMO) {
+    const angel = ps.acquireChess(LATERANO_TWINS_ANGEL_ID, { source: 'lateranoTwins', fromPool: false, ignoreBan: true });
+    if (angel) s.angelUid = angel.uid;
+  }
+  if (!s.angelPromoted && s.angelSpent >= LATERANO_TWINS_ELITE_AMMO) {
+    const found = ps.find(s.angelUid);
+    if (found?.piece?.id !== LATERANO_TWINS_ANGEL_ID) return;
+    s.angelPromoted = true;
+    found.piece.id = LATERANO_TWINS_ANGEL_ELITE_ID;
+    ps.recompute();
+    if (found.area === 'board') ps.grantTokensFor(found.piece);
+  }
+}
+
+const lateranoTwinsLemuen = gd => gd.visibleChess.find(id => {
+  const rec = gd.chess(id);
+  return !rec?.isDiy && !rec?.isGolden && rec?.charId === LATERANO_TWINS_LEMUEN_CHAR;
+});
+
+export function hexLateranoTwinsAvailable(gd) {
+  return gd?.raw?.config?.version?.id === LATERANO_TWINS_VERSION
+    && !!lateranoTwinsLemuen(gd) && !!gd.chess(LATERANO_TWINS_ANGEL_ID) && !!gd.chess(LATERANO_TWINS_ANGEL_ELITE_ID);
+}
+
 export function hexSeasonRewardsAvailable(gd, name) {
+  if (name === LATERANO_TWINS_CARD) return hexLateranoTwinsAvailable(gd);
+  if (name === YAN_SEASONS_CARD) return !!gd.bond(YAN_BOND) && !!gd.chess(YAN_SEASONS_CHONGYUE_ID);
   if (V21_ITEM_BY_HEX.has(name)) return !!gd.item(V21_ITEM_BY_HEX.get(name));
   if (!fixedHexItems.has(name)) return true;
   const { items, chess } = fixedHexRewards(gd, name);
@@ -564,6 +801,8 @@ export function eligibleGift(match, ps, source) {
   });
   const offerIndex = match.globalSettings.hexRounds.filter(r => r <= match.round).length;
   const eligible = cards.filter(c => c.rarity === source.rarity && c.name !== source.name
+    && !hexYanSeasonsBlocked(ps, c.name)
+    && (c.name !== LATERANO_TWINS_CARD || hexLateranoTwinsAvailable(ps.gd))
     && (repeatable.has(c.name) || !owns(c))
     && (typeof match.opts.hexEffectAvailable !== 'function' || match.opts.hexEffectAvailable(match, ps, c))
     && !(c.natural?.maxRound && match.round > c.natural.maxRound)
@@ -580,6 +819,36 @@ export function applyHexEffect(match, ps, catalogCard) {
   const card = byName.get(catalogCard?.name);
   if (!card) return { status: 'unimplemented', reason: 'unknown-card' };
   const name = card.name;
+  if (name === LATERANO_TWINS_CARD) {
+    if (!hexSeasonRewardsAvailable(ps.gd, name)) return { status: 'unimplemented', reason: 'laterano-twins-unavailable' };
+    const s = state(ps);
+    if (s.lateranoTwins) return { status: 'applied' };
+    const lemuen = lateranoTwinsLemuen(ps.gd);
+    if (!ps.acquireChess(lemuen, { source: 'hex', fromPool: false, ignoreBan: true })) {
+      return { status: 'unimplemented', reason: 'laterano-twins-lemuen-grant-failed' };
+    }
+    s.lateranoTwins = { ammoSpent: 0, lemuenSpent: 0, angelSpent: 0, angelGranted: false, angelPromoted: false, pendingLucky: 0 };
+    ps.dirty();
+    return { status: 'applied', granted: [lemuen] };
+  }
+  if (name === LONE_WOLF_CARD) {
+    if (ps.hexEffectState?.loneWolf) return { status: 'applied' };
+    const { regular, alter } = loneWolfEliteIds(ps.gd);
+    if (!regular || !alter) return { status: 'unimplemented', reason: 'lone-wolf-elites-missing' };
+    const piece = ps.acquireChess(regular, { source: 'hex', fromPool: false, ignoreBan: true });
+    if (!piece) return { status: 'unimplemented', reason: 'lone-wolf-grant-failed' };
+    state(ps).loneWolf = { uid: piece.uid, regularId: regular, alterId: alter, damage: 0, layersReached: false, transformed: false };
+    updateHexLoneWolf(ps);
+    return { status: 'applied', granted: [regular] };
+  }
+  if (name === YAN_SEASONS_CARD) {
+    const seasons = hexYanSeasonsState(ps);
+    if (!seasons) return { status: 'unimplemented', reason: 'four-seasons-unavailable' };
+    if (seasons.granted) return { status: 'applied' };
+    const granted = ps.acquireChess(YAN_SEASONS_CHONGYUE_ID, { source: 'yanSeasons', fromPool: false, ignoreBan: true });
+    return granted ? { status: 'applied', granted: [YAN_SEASONS_CHONGYUE_ID] }
+      : { status: 'unimplemented', reason: 'four-seasons-chongyue-missing' };
+  }
   if (name === '深海倾灭') {
     deepSeaEconomy(match, ps);
     unlockBond(ps, 'egirShip'); // 0.1.7：海克斯带来的阿戈尔不受模式静态禁用压住
@@ -851,11 +1120,11 @@ export function applyHexEffect(match, ps, catalogCard) {
     return { status: granted.length === 4 ? 'applied' : 'partial', granted,
       ...(granted.length < 4 ? { reason: 'no-eligible-chess' } : {}) };
   }
-  // 幸运儿！/ 内部推荐 / 定向寻访：选到时立即获得 4 资金（其余效果在休整期或战斗内结算）
-  if (['内部推荐', '定向寻访'].includes(name)) {
+  if (name === '内部推荐' || name === '定向寻访') {
+    const reward = name === '定向寻访' ? grantFixedHexItems(ps, name) : { status: 'applied' };
     ps.addFunds(4, { reason: 'hex' });
     ps.dirty();
-    return { status: 'applied', funds: 4 };
+    return { ...reward, funds: 4 };
   }
   // ── v0.2.1 ──────────────────────────────────────────────────────────────
   // 夜莺 / 不朽赐福：选到时各加 1 资金；结算分别在战斗结束与战斗内的致命拦截（见 hexmods.js）。
@@ -906,6 +1175,22 @@ export function applyHexEffect(match, ps, catalogCard) {
 // roundStart runs once after PlayerState.startRound; prepEnd runs before its counters reset.
 export function advanceHexEffects(match, ps, event) {
   const s = state(ps), round = match.round, results = [];
+  const twins = hexLateranoTwinsState(ps);
+  if (twins?.pendingLucky && event === 'prepStart') {
+    ps.shop.lucky = Math.max(0, Math.trunc(Number(ps.shop.lucky) || 0)) + twins.pendingLucky;
+    twins.pendingLucky = 0;
+    ps.dirty();
+  }
+  const seasons = hexYanSeasonsState(ps);
+  if (seasons && event === 'prepStart' && seasons.lastPrepStart !== round) {
+    seasons.lastPrepStart = round;
+    results.push(grantYanSeasonsOperator(match, ps));
+  }
+  if (seasons && event === 'prepEnd' && seasons.lastPrepEnd !== round) {
+    seasons.lastPrepEnd = round;
+    const { rank, yanPieces } = yanSeasonsFormation(ps);
+    if (rank && yanPieces) ps.addLayers(YAN_BOND, yanPieces * rank * YAN_SEASONS_SPRING_MULTIPLIER, { reason: 'hex' });
+  }
   if (event === 'prepEnd' && s.thrifty && round >= s.thrifty.selectedRound && round > s.thrifty.lastEnd) {
     s.thrifty.pending = ps.round.buys === 0;
     s.thrifty.lastEnd = round;
@@ -975,10 +1260,10 @@ export function advanceHexEffects(match, ps, event) {
     if (purse) results.push({ name: purse.name, status: 'applied', funds: purse.funds, refreshes: purse.refreshes, pagers: purse.pagers });
     if (s.lastStand?.used && !s.lastStand.paid && round >= s.lastStand.payoutRound) {
       ps.addFunds(12, { reason: 'hex' });
-      ps.shop.freeRefreshes += 2;
+      ps.shop.lucky = Math.max(0, Math.trunc(Number(ps.shop.lucky) || 0)) + 2;
       ps.dirty();
       s.lastStand.paid = true;
-      results.push({ name: '名刀司命！', status: 'applied', funds: 12, refreshes: 2 });
+      results.push({ name: '名刀司命！', status: 'applied', funds: 12, lucky: 2 });
     }
     // 幸运币：2 回合后再次获得一次幸运刷新
     if (s.luckyCoin && !s.luckyCoin.paid && round >= s.luckyCoin.round + 2) {
@@ -1117,14 +1402,18 @@ export function advanceHexEffects(match, ps, event) {
 }
 
 // ── v0.1.7 价格与合并类 ──────────────────────────────────────────────────────
+/** 清仓大促销：普通商店与转职商店均按最终装备售价减 1。 */
+export function hexEquipmentPriceDelta(ps) {
+  return hexOwned(ps, '清仓大促销') ? -1 : 0;
+}
+
 /** 商店价格修正：清仓大促销 装备 -1；装备/招募返现 每回合首次购买对应类别免费。 */
 export function hexPriceAdjust(ps, slot) {
   if (!slot) return { free: false, delta: 0 };
   const round = ps.m?.round ?? 0;
   const mark = (state(ps).refund ||= { round: -1, chess: false, item: false });
   if (mark.round !== round) { mark.round = round; mark.chess = false; mark.item = false; }
-  let delta = 0;
-  if (slot.kind === 'item' && hexOwned(ps, '清仓大促销')) delta -= 1;
+  const delta = slot.kind === 'item' ? hexEquipmentPriceDelta(ps) : 0;
   const card = slot.kind === 'chess' ? '招募返现' : '装备返现';
   const free = !mark[slot.kind] && hexOwned(ps, card);
   return { free, delta };

@@ -179,13 +179,12 @@ export default {
           // bullets: 1 per stored energy, merge_cnt per 转置能量 the attack released (none without)
           onAttack(ctx) {
             ctx.noAmmo = true;
-            const { battle, unit, skill } = ctx;
+            const { unit, skill } = ctx;
             const v = stateOf(unit);
             const n = v.use;
             v.use = 0;
             for (let i = 0; i < n && skill.active; i++) {
-              skill.ammoLeft--;
-              battle.emit('ammoUsed', { unit, left: skill.ammoLeft, skill });
+              skill.useAmmo();
               if (skill.ammoLeft <= 0) skill.end('ammo');
             }
           },

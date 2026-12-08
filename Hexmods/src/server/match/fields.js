@@ -790,6 +790,12 @@ export function validateClientResult(spec, raw, { gd = null } = {}) {
     if (!spec || !raw || typeof raw !== 'object' || !raw.perPlayer || typeof raw.perPlayer !== 'object') return bad('shape');
     if (spec.kind === 'normal' && spec.players?.some(p => p.hexDeepSeaEnabled === true || p.hexPicks?.includes('深海倾灭'))) return bad('deep sea requires server authority');
     if (raw.hexDeepSeaGains !== undefined && Object.keys(raw.hexDeepSeaGains).length) return bad('deep sea gains require server authority');
+    if (raw.yanSeasons !== undefined || (spec.kind === 'normal' && spec.players?.some(p => p.hexMods?.yanSeasons))) {
+      return bad('four seasons requires server authority');
+    }
+    if (raw.lateranoTwins !== undefined || (spec.kind === 'normal' && spec.players?.some(p => p.hexMods?.lateranoTwins?.mask))) {
+      return bad('laterano twins requires server authority');
+    }
     if (requiresTraitLayerAuthority(spec, gd)) return bad('trait layers require server authority');
     const B = specBounds(spec, gd);
     const bossLike = spec.kind === 'boss' || spec.kind === 'hidden';

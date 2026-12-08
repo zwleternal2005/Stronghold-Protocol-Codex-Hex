@@ -10,9 +10,10 @@ import { SkillRuntime } from '../skills.js';
 import { resolveProfile } from '../professions.js';
 import { normalizeToken } from '../simdata.js';
 import { isPotential, isCultivate } from '../../../shared/potential.js';
+import { YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID } from '../../../shared/diy.js';
 import { setupUnitKit } from '../content/index.js';
 import { installTraitAttackSpeed } from '../content/traitMods.js';
-import { installHexBattleHooks, applyHexDeepSeaUnit, initHexDeepSeaPlayer } from './hexmods.js';
+import { installHexBattleHooks, applyHexDeepSeaUnit, initHexDeepSeaPlayer, applyYanSeasonsUnit, applyLateranoTwinsUnit } from './hexmods.js';
 import { applyEndlessGiftUnit } from './endlessGift.js';
 import { clone } from './util.js';
 
@@ -168,8 +169,10 @@ export class BattlePlayers {
     if (inp.standIn === true) lo.standIn = true;
     if (inp.diy && typeof inp.diy === 'object') lo.diy = inp.diy;
     if (inp.standIn !== true && isPotential(inp.potential)) lo.potential = inp.potential;
-    const def = this.data.getChess(inp.chessId, lo);
-    if (!def) { this.log(`unknown chess ${inp.chessId}${lo.diy ? ' (illegal 自选 pick)' : ''}`); return null; }
+    const baseDef = this.data.getChess(inp.chessId, lo);
+    if (!baseDef) { this.log(`unknown chess ${inp.chessId}${lo.diy ? ' (illegal 自选 pick)' : ''}`); return null; }
+    // Promotion carries into this field only; never mutate the shared definition or recalculate the base stats.
+    const def = inp.chessId === YAN_SEASONS_CHONGYUE_ID && inp.tier === 7 ? { ...baseDef, tier: 7 } : baseDef;
     // a DIY slot has no body of its own (甄选干员): it fights only as a 自选 piece (its `diy` pick)
     if (def.raw?.isDiy && !def.diyFor) { this.log(`自选 slot ${inp.chessId} without a pick`); return null; }
     const u = this._makeAlly(ps, def, 'op', r, c, { uid: inp.uid, dir, skin: inp.skin, mods: inp.mods });
@@ -267,6 +270,8 @@ export class BattlePlayers {
     if (u.kind === 'op') applyEndlessGiftUnit(this, u);
     if (u.kind === 'op' && !u._hexInstalled) {
       u._hexInstalled = true;
+      applyYanSeasonsUnit(this, u);
+      applyLateranoTwinsUnit(this, u);
       const picks = u.player?.input?.hexPicks || [];
       // v0.1.3 海克斯：开场 / 持续类效果统一在 hexmods.js，只在持有者自己的战斗里生效；
       // 未选这些卡的对局不安装钩子，保持原执行路径。
@@ -294,6 +299,7 @@ export class BattlePlayers {
     }
     u.kit = kit || {};
     u.profile = resolveProfile(u.def, u.kit.trait || null);
+    if (u.defId === LATERANO_TWINS_ANGEL_ID || u.defId === LATERANO_TWINS_ANGEL_ELITE_ID) u.profile.hpDrain = 0;
     if (u.def.untargetable) this.addBuff(u, { key: 'trait:untargetable', flags: { untargetable: true }, persist: true, allowDead: true });
     // abnormal effects a summon holds (tokens.json `abnormal`, PRTS; user playtest #6 item 18): 禁疗 — no heal reaches it;
     // 孤立 ("无法被同阵营选中") — no ally heal or ally selection (auras over a range) reaches it
@@ -320,7 +326,7 @@ export class BattlePlayers {
     // shape a kit already owns (`reason: 'kit'`), and the kits whose line it DOES take over (the two REA-Y ones) had
     // their hand-written copy deleted in the same change. Calling it before kit.install would let a kit's own buff and
     // this rule both land on the same unit.
-    this._safe(() => installTraitAttackSpeed(this, u), 'traitMods.attackSpeed', u);
+    if (!u.def.raw?.noOperatorTrait) this._safe(() => installTraitAttackSpeed(this, u), 'traitMods.attackSpeed', u);
     return u.kit;
   }
 }

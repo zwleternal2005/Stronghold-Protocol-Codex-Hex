@@ -154,6 +154,7 @@ const installIncantation = (battle, unit) => {
 };
 
 const installHpDrain = (battle, unit) => {
+  if (unit.profile.hpDrain === 0) return;
   battle.every(1, () => {
     if (!unit.alive || !unit.deployed) return;
     const loss = unit.s.maxHp * (unit.profile.hpDrain ?? 0.03);

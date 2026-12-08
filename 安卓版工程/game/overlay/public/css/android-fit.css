@@ -1,0 +1,235 @@
+/* Android gets one safe layout rectangle. The activity may supply it physically; otherwise use CSS env(). */
+html[data-android-offline] {
+  --android-design-height: 100svh;
+  --android-viewport: min(100dvh, calc(var(--sp-vh, 1vh) * 100));
+  --android-viewport-top: 0px;
+  --android-left: max(var(--sa-l), calc(var(--sa-l) + var(--fit-l, 0px)));
+  --android-right: max(var(--sa-r), calc(var(--sa-r) + var(--fit-r, 0px)));
+  --android-top: max(var(--sa-t), calc(var(--sa-t) + var(--fit-t, 0px)));
+  --android-bottom: max(var(--sa-b), calc(var(--sa-b) + var(--fit-b, 0px)));
+  --android-width: max(1px, calc(100vw - var(--android-left) - var(--android-right)));
+  --android-design-room: max(1px, calc(var(--android-design-height) - var(--android-top) - var(--android-bottom)));
+  --android-visible-top: max(var(--android-viewport-top), var(--android-top));
+  /* Intersect the safe and visual rectangles, rather than subtracting an inset twice when the IME hides it. */
+  --android-visible-bottom: min(calc(var(--android-viewport-top) + var(--android-viewport)), calc(100dvh - var(--android-bottom)));
+  --android-usable-height: max(1px, calc(var(--android-visible-bottom) - var(--android-visible-top)));
+  --android-touch: max(.64rem, 32px);
+  font-size: calc(clamp(1px, min(calc(var(--android-width) / 19.2), calc(var(--android-design-room) / 10.8)), 240px) * var(--sp-ui, 1));
+}
+
+/* Inherited game CSS positions HUD/guide controls inside the already-safe app root, so do not apply env() there again. */
+html[data-android-offline][data-android-native-insets],
+html[data-android-offline] .app-root {
+  --sa-t: 0px;
+  --sa-r: 0px;
+  --sa-b: 0px;
+  --sa-l: 0px;
+}
+
+/* No transform or CSS zoom: board, DOM hotspots, scrolling and pointer events share CSS pixels. */
+html[data-android-offline] :is(.app-root, .st, .lo, .guide, .modal, .awayov) {
+  inset: var(--android-visible-top) var(--android-right) auto var(--android-left);
+  block-size: var(--android-usable-height);
+}
+
+html[data-android-offline] .modal__box {
+  min-block-size: 0;
+  max-inline-size: 100%;
+  max-block-size: min(88vh, max(1px, calc(var(--android-usable-height) - .6rem)));
+}
+html[data-android-offline] .modal__box:is(.proto, .ally) {
+  position: relative;
+  inset: auto;
+  inline-size: 100%;
+  block-size: 100%;
+  max-block-size: none;
+}
+
+/* These fixed siblings are clipped by the safe app box, but have viewport-relative anchors. */
+html[data-android-offline] :is(.toast-host, .conn-banner) {
+  left: calc(var(--android-left) + var(--android-width) / 2);
+  max-width: calc(var(--android-width) * .92);
+  margin-block: 0;
+}
+html[data-android-offline]:not(.sp-in-match) .toast-host { top: calc(var(--android-visible-top) + .22rem); }
+html[data-android-offline]:not(.sp-in-match) .conn-banner { bottom: calc(100dvh - var(--android-visible-bottom) + .24rem); }
+html[data-android-offline].sp-in-match :is(.toast-host, .conn-banner) { top: calc(var(--android-visible-top) + 1.34rem); }
+html[data-android-offline].sp-in-match.sp-conn .toast-host { top: calc(var(--android-visible-top) + 2rem); }
+
+/* Retain the overlay tints/art on low-RAM devices, but avoid cached blur/turbulence surfaces even with a mouse. */
+html[data-android-offline][data-android-low-render] *,
+html[data-android-offline][data-android-low-render] *::before,
+html[data-android-offline][data-android-low-render] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html[data-android-offline][data-android-low-render] .hub-reg__rays { animation: none; }
+html[data-android-offline][data-android-low-render] .app-bg::after {
+  background: radial-gradient(130% 100% at 50% 50%, transparent 55%, rgba(0, 0, 0, .65) 100%);
+}
+
+/* The dialog keeps its heading and close target above the scrollable room list. */
+html[data-android-offline] .public-rooms > .modal__body {
+  display: flex;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+html[data-android-offline] .public-rooms__list {
+  flex: 1;
+  min-block-size: 0;
+  max-block-size: 55vh;
+  max-block-size: min(7.2rem, calc(var(--android-usable-height) * .68));
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+html[data-android-offline] .public-rooms__status { flex: 1; }
+
+html[data-android-offline] .public-room {
+  grid-template-columns: minmax(0, 1fr) auto minmax(1.08rem, max-content);
+}
+
+html[data-android-offline] .public-room > .btn,
+html[data-android-offline] :is(.online-players__button, .rs-lobby-name, .rs-lobby-public) {
+  min-block-size: var(--android-touch);
+  font-size: max(12px, calc(.15 * var(--t)));
+}
+
+html[data-android-offline] .rs-lobby-name {
+  max-inline-size: min(3.4rem, 22vw);
+}
+
+html[data-android-offline] .rs-lobby-name__text { min-inline-size: 0; }
+
+html[data-android-offline] .online-players__panel {
+  inline-size: min(5.2rem, 60vw);
+  max-block-size: min(6.4rem, calc(var(--android-usable-height) * .62));
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+}
+
+html[data-android-offline] .online-players__panel li {
+  overflow-wrap: anywhere;
+  unicode-bidi: plaintext;
+}
+
+/* Restrict synthetic hit areas inside the compact room rows. Adjacent rows stay independently tappable. */
+html[data-android-offline] .public-room > .btn::before { pointer-events: none; }
+
+/* The inherited room footer hides its first column on narrow screens. Restore the original
+   chat, status and action positions when an online room has chat. */
+@media (max-width: 900px) {
+  html[data-android-offline] .rs-foot:has(.rs-chat) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  }
+
+  html[data-android-offline] .rs-foot__left:has(.rs-chat) { display: block; }
+  html[data-android-offline] .rs-foot:has(.rs-chat) .rs-foot__center { justify-self: center; }
+}
+
+html[data-android-offline] .rs-chat {
+  --channel-chat-width: min(4.2rem, 100%);
+  --channel-chat-history-height: min(1.4rem, calc(var(--android-usable-height) * .16));
+}
+
+html[data-android-offline] .hub-chat--short { width: min(4.2rem, 38%); }
+
+/* Let history and announcements shrink or scroll before the composer as the IME takes space. */
+html[data-android-offline] .channel-chat {
+  display: flex;
+  flex-direction: column;
+  max-block-size: max(0px, calc(var(--android-usable-height) - 2.1rem));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  font-size: max(12px, calc(.17 * var(--t)));
+}
+
+html[data-android-offline] .channel-chat__content:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+html[data-android-offline] .channel-chat__content > :is(.channel-chat__history, .channel-chat__announcement) {
+  min-block-size: 0;
+  overflow-y: auto;
+}
+
+html[data-android-offline] .channel-chat__content > :is(.channel-chat__header, .channel-chat__compose),
+html[data-android-offline] .channel-chat__footer {
+  flex: none;
+}
+
+html[data-android-offline] .channel-chat__header strong { font-size: max(12px, calc(.19 * var(--t))); }
+
+html[data-android-offline] :is(.channel-chat__input, .channel-chat__send, .channel-chat__toggle) {
+  min-block-size: var(--android-touch);
+}
+
+html[data-android-offline] :is(.channel-chat__send, .channel-chat__toggle) {
+  min-inline-size: var(--android-touch);
+  font-size: max(12px, calc(.15 * var(--t)));
+}
+
+html[data-android-offline] :is(.channel-chat__input, .modal__body input[name="room-name"]) {
+  font-size: max(14px, calc(.17 * var(--t)));
+}
+html[data-android-offline] .modal__body input[name="room-name"] {
+  box-sizing: border-box;
+  max-inline-size: 100%;
+}
+
+/* Reserve room for the touch toolbar, including its wrapped rows on narrow phones. */
+html[data-android-offline] .gm-chat {
+  --android-corner-row: max(.56rem, var(--android-touch), calc(35px * var(--sp-ui, 1)));
+  --android-corner-clearance: calc(.38rem + var(--android-corner-row));
+  --android-chat-clearance: var(--android-corner-clearance);
+  --channel-chat-width: min(4.2rem, 38vw);
+  --channel-chat-history-height: min(1rem, calc(var(--android-usable-height) * .14));
+  bottom: var(--android-chat-clearance);
+}
+
+@media (max-width: 767px) {
+  html[data-android-offline] .gm-chat {
+    --android-corner-clearance: calc(.58rem + 3 * var(--android-corner-row));
+  }
+
+  html[data-android-offline] .gm.is-collapsed:not(.has-sp) .gm-chat {
+    --android-corner-clearance: calc(.38rem + var(--android-corner-row));
+  }
+}
+
+html[data-android-offline] .gm-chat .channel-chat {
+  max-block-size: max(0px, calc(var(--android-usable-height) - var(--android-chat-clearance) - .24rem));
+}
+
+/* As the IME takes space, let the focused composer use the corner's space.
+   Use the visual viewport here as well because a media query only sees the layout viewport. */
+html[data-android-offline] .gm-chat:has(.channel-chat__input:focus) {
+  --android-chat-clearance: clamp(.24rem, calc(var(--android-usable-height) - 210px), var(--android-corner-clearance));
+  bottom: var(--android-chat-clearance);
+  z-index: 2;
+}
+
+/* The title uses the same single column; make it scrollable only when its callsign editor has the IME. */
+html[data-android-offline][data-android-ime] .title-screen {
+  justify-content: flex-start;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+html[data-android-offline][data-android-ime] .title-main { flex: none; }
+
+html[data-android-offline][data-android-ime] .modal__box:has(:is(input, textarea):focus) :is(.modal__head, .modal__actions) {
+  padding-block: .08rem;
+}
+
+html[data-android-offline][data-android-ime] .modal__box:has(input[name="room-name"]) .modal__actions .btn::before {
+  pointer-events: none;
+}
+@media (max-height: 240px) {
+  html[data-android-offline] .modal__box:has(input[name="room-name"]) .modal__actions .btn::before { pointer-events: none; }
+  html[data-android-offline] .modal__box:has(input[name="room-name"]) :is(.modal__head, .modal__actions) {
+    padding-block: .08rem;
+  }
+}

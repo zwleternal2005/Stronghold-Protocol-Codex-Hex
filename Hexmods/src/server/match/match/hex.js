@@ -1,6 +1,7 @@
 import { HEX_CATALOG, hexBondCardBlocked } from '../../../shared/hexCatalog.js';
 import { createRng, deriveSeed } from '../../sim/rng.js';
-import { hexSeasonRewardsAvailable } from '../hexEffects.js';
+import { LATERANO_TWINS_CARD } from '../../../shared/diy.js';
+import { hexLateranoTwinsAvailable, hexSeasonRewardsAvailable, hexYanSeasonsBlocked } from '../hexEffects.js';
 
 const rarityKeys = { '银': 'silver', '金': 'gold', '彩': 'prismatic' };
 const cards = HEX_CATALOG.map((card, i) => ({ ...card, id: `hex_${i}` }));
@@ -30,7 +31,7 @@ export class MatchHex {
       const options = [];
       if (selection && !custom) {
         this.reportError('hex', new Error(`海克斯自选不存在: ${ps.playerId} ${selection}`));
-      } else if (custom && hexSeasonRewardsAvailable(ps.gd, custom.name)) {
+      } else if (custom && !hexYanSeasonsBlocked(ps, custom.name) && hexSeasonRewardsAvailable(ps.gd, custom.name)) {
         const unavailable = !this.hexPickAvailable(ps, custom);
         if (unavailable) this.reportError('hex', new Error(`海克斯自选不可用: ${ps.playerId} ${selection}`));
         options.push({ ...custom, custom: true, unavailable });
@@ -57,7 +58,7 @@ export class MatchHex {
 
   hexPickAvailable(ps, card) {
     const owned = ps.hexPicks || [];
-    return this.opts.hexEffectAvailable(this, ps, card)
+    return !hexYanSeasonsBlocked(ps, card.name) && (card.name !== LATERANO_TWINS_CARD || hexLateranoTwinsAvailable(ps.gd)) && this.opts.hexEffectAvailable(this, ps, card)
       && (repeatable.has(card.name) || !owned.some(p => card.id && p.id === card.id || p.name === card.name))
       && !card.incompatibleWith?.some(name => owned.some(p => p.name === name))
       && !owned.some(p => cards.find(c => c.name === p.name)?.incompatibleWith?.includes(card.name));
@@ -69,7 +70,7 @@ export class MatchHex {
     const ownedCards = owned.map(x => cards.find(c => c.id === x.id || c.name === x.name)).filter(Boolean);
     const reinforcementPicked = ownedCards.some(c => c.tags?.includes('盟约') && c.tags?.includes('增援'));
     const offerIndex = this.globalSettings.hexRounds.filter(r => r <= w.round).length;
-    const eligible = cards.filter(c => this.opts.hexEffectAvailable(this, ps, c)
+    const eligible = cards.filter(c => !hexYanSeasonsBlocked(ps, c.name) && (c.name !== LATERANO_TWINS_CARD || hexLateranoTwinsAvailable(ps.gd)) && this.opts.hexEffectAvailable(this, ps, c)
       && (repeatable.has(c.name) || !seen.has(c.id) && !ownedCards.includes(c))
       && !(c.natural?.maxRound && w.round > c.natural.maxRound)
       && !hexBondCardBlocked(c, offerIndex)

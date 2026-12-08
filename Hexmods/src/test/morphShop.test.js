@@ -111,6 +111,25 @@ test('买列表装备：按两倍价扣款；本体、金色件、不给盟约�
   match.dispose();
 });
 
+test('清仓大促销：转职商店给本体和可借盟约装备的最终售价各减 1', () => {
+  const { match, ps } = fixture();
+  const id = 'chess_item_3_03_e_a';
+  const initial = ps.morphShopView();
+  const initialPrice = initial.groups.flatMap(group => group.items).find(item => item.id === id).price;
+  ps.hexPicks = [{ name: '清仓大促销' }];
+  const discounted = ps.morphShopView();
+  const discountedPrice = discounted.groups.flatMap(group => group.items).find(item => item.id === id).price;
+  assert.equal(discounted.bodyPrice, initial.bodyPrice - 1);
+  assert.equal(discountedPrice, initialPrice - 1);
+  ps.funds = discounted.bodyPrice;
+  assert.equal(ps.buyMorphBody().ok, true);
+  assert.equal(ps.funds, 0);
+  ps.funds = discountedPrice;
+  assert.equal(ps.buyMorphItem(id).ok, true);
+  assert.equal(ps.funds, 0);
+  match.dispose();
+});
+
 test('资金不足与整备区已满都拒绝，且不扣款', () => {
   const data = getVersionData(LOBBY_DEFAULT_VERSION, { log });
   const poor = fixture({ data, funds: 0 });

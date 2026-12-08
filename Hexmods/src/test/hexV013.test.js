@@ -6,19 +6,27 @@ import { DataSource } from '../server/sim/simdata.js';
 import * as bondSupport from '../server/sim/content/support/index.js';
 import { install as installCoreBonds } from '../server/sim/content/bonds/core.js';
 import { VirtualScheduler } from '../server/match/scheduler.js';
-import { HEX_CATALOG, hexBondCardBlocked } from '../shared/hexCatalog.js';
-import { applyHexEffect, advanceHexEffects, eligibleGift, hexBlocksSellFunds } from '../server/match/hexEffects.js';
+import { HEX_CATALOG, hexBondCardBlocked, LONE_WOLF_CARD } from '../shared/hexCatalog.js';
+import { PHASE } from '../shared/constants.js';
+import { applyHexEffect, advanceHexEffects, eligibleGift, hexBlocksSellFunds, settleHexLateranoTwins, settleHexYanSeasons } from '../server/match/hexEffects.js';
+import { unitInfo } from '../server/sim/snapshot.js';
 import { makeBattle, chessRec, enemyRec } from './helpers/battleHarness.js';
+import { LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_CARD, LATERANO_TWINS_VERSION,
+  YAN_SEASONS_CARD, YAN_SEASONS_CHONGYUE_ID } from '../shared/diy.js';
+import { validateClientResult } from '../server/match/fields.js';
+import { compactResult, resultDigest } from '../server/sim/spec.js';
+import { isBattleResult } from '../shared/protocol.js';
 
 const card = name => HEX_CATALOG.find(c => c.name === name);
 const close = (actual, expected, msg = '') => assert.ok(Math.abs(actual - expected) < 1e-6,
   `${msg} ${actual} != ${expected}`);
 
-function fixture() {
+function fixture(version) {
   const log = { warn() {}, error() {} };
   const match = new Match({ mode: 'coop', difficulty: 'FUNNY', seed: 7, scheduler: new VirtualScheduler(),
     seats: [{ seat: 0, playerId: 'p1', name: '一', connected: true }],
-    data: getData({ log }), hexEffectAvailable: () => true, send() {}, broadcast() {}, onEnd() {} });
+    data: version ? getVersionData(version, { log }) : getData({ log }),
+    hexEffectAvailable: () => true, send() {}, broadcast() {}, onEnd() {} });
   match.round = 1;
   return { match, ps: match.players.get('p1') };
 }
@@ -155,6 +163,23 @@ test('幸运儿！/ 内部推荐 / 定向寻访 / 清仓大促销 选到即得 4
   }
 });
 
+test('定向寻访立即发放寻呼模块，休整阶段奖励独立结算且不重复', () => {
+  const { match, ps } = fixture();
+  ps.hexPicks = [{ name: '定向寻访' }];
+  const initial = applyHexEffect(match, ps, card('定向寻访'));
+  assert.equal(initial.funds, 4);
+  assert.equal(initial.granted.length, 1);
+  const id = initial.granted[0];
+  assert.equal(ps.gd.item(id).name, '寻呼模块');
+  const count = () => ps.itemCards().filter(piece => piece.id === id).length;
+  assert.equal(count(), 1);
+  advanceHexEffects(match, ps, 'prepStart');
+  assert.equal(count(), 2);
+  advanceHexEffects(match, ps, 'prepStart');
+  assert.equal(count(), 2);
+  match.dispose();
+});
+
 test('偏科补课给最低层已激活盟约 +8 层，重锤回响按 25 层里程碑给资金', () => {
   const { match, ps } = fixture();
   ps.hexPicks = [{ id: 'x', name: '偏科补课', rarity: '金', round: 1 }];
@@ -236,17 +261,17 @@ test('海克斯装备集成需要至少两件装备', () => {
   assert.equal(h.b.errorCount, 0);
 });
 
-test('少而精在干员不超过 5 名时给 80% 攻击生命、20 攻速与 +2 阻挡', () => {
+test('少而精在干员不超过 5 名时给 160% 攻击生命、40 攻速与 +4 阻挡', () => {
   const h = fight(['少而精'], [
     { uid: 1, chessId: 'bare', row: 9, col: 3 },
     { uid: 2, chessId: 'bare', row: 9, col: 6 },
   ]);
   const [a, b, other] = h.b.allyUnits;
   for (const u of [a, b]) {
-    close(u.s.atk / u.base.atk, 1.80);
-    close(u.s.maxHp / u.base.maxHp, 1.80);
-    close(u.s.aspd, 120);
-    assert.equal(u.s.blockCnt, (u.base.blockCnt || 1) + 2);
+    close(u.s.atk / u.base.atk, 2.60);
+    close(u.s.maxHp / u.base.maxHp, 2.60);
+    close(u.s.aspd, 140);
+    assert.equal(u.s.blockCnt, (u.base.blockCnt || 1) + 4);
   }
   close(other.s.atk / other.base.atk, 1);
   assert.equal(h.b.errorCount, 0);
@@ -312,7 +337,7 @@ test('引火成书在炎激活时给首次开技的炎干员 +5 层', () => {
   assert.equal(h.b.errorCount, 0);
 });
 
-test('第四艺术每第 4 次普攻追加 120% 攻击的法术伤害', () => {
+test('第四艺术每第 4 次普攻追加 44% 攻击的法术伤害', () => {
   const h = fight(['第四艺术'], [{ uid: 1, chessId: 'bare', row: 9, col: 3 }]);
   const unit = h.b.allyUnits[0];
   const enemy = h.b.spawnEnemy('dummy', { pos: [9, 5] });
@@ -320,7 +345,7 @@ test('第四艺术每第 4 次普攻追加 120% 攻击的法术伤害', () => {
   for (let i = 0; i < 3; i++) h.b.emit('attack', { attacker: unit, targets: [enemy], isSkill: false });
   close(enemy.hp, before, '前三次不触发');
   h.b.emit('attack', { attacker: unit, targets: [enemy], isSkill: false });
-  close(before - enemy.hp, 120);
+  close(before - enemy.hp, 44);
   assert.equal(h.b.errorCount, 0);
 });
 
@@ -590,6 +615,305 @@ for (const kind of ['unite', 'boss', 'hidden']) {
     assert.deepEqual(seaGains(withCard), []);
   });
 }
+
+// ── 斑斓炎之四时 ───────────────────────────────────────
+function yanSeasonsFight({ kind = 'normal', card = true, mods = { rank: 3 }, extraPlayers = [], tier = undefined } = {}) {
+  const chess = {
+    seasonYan: chessRec({ id: 'seasonYan', bonds: ['yanShip'] }),
+    seasonYu: chessRec({ id: 'seasonYu', charId: 'char_2026_yu', bonds: ['yanShip'] }),
+    seasonOther: chessRec({ id: 'seasonOther' }),
+  };
+  const units = [...Object.keys(chess), YAN_SEASONS_CHONGYUE_ID].map((chessId, i) => ({
+    uid: i + 1, kind: 'chess', chessId, row: 10, col: 4 + i,
+    ...(tier === undefined ? {} : { tier }),
+  }));
+  return makeBattle({ kind, content: 'generic', defs: { chess, enemies: { seasonTarget: enemyRec({
+    key: 'seasonTarget', hp: 10000, def: 300, res: 20,
+  }) } }, players: [{ playerId: 'p1', units, hexPicks: card ? [YAN_SEASONS_CARD] : [],
+    hexMods: mods ? { yanSeasons: mods } : {},
+  }, ...extraPlayers] });
+}
+
+test('四时夏按当前攻击附加真伤，避开持续伤害与其他附伤', () => {
+  const h = yanSeasonsFight({ mods: { rank: 2 } });
+  const target = h.spawn('seasonTarget');
+  const packets = [];
+  h.b.on('damageApplied', packet => packets.push(packet));
+  const hit = (source, damage = {}) => h.b.dealDamage({ source, target, amount: 100, type: 'true', ...damage });
+  const yan = h.unit(1), yu = h.unit(2), other = h.unit(3);
+  h.b.start();
+  h.b.addBuff(yan, { key: 'test:atk', mods: { atkPct: 0.2 } });
+  hit(yan, { isAttack: true, attackId: 17 });
+  hit(yan, { isAttack: true, attackId: 17, isSplash: true, attackType: 'SPLASH' });
+  hit(yu, { isSkill: true });
+  hit(other, { isSkill: true });
+  hit(yan, { isSkill: true, tags: ['dot'] });
+  hit(yan, { isSkill: true, tags: ['blazeGround'] });
+  hit(yan, { isAttack: true, attackType: 'ADDITION' });
+  hit(yan, { isSkill: true, type: 'elemental' });
+  hit(yan, { tags: ['talent'] });
+  const bonus = packets.filter(p => p.dmg.tags.includes('hex:yanSeasons:summer'));
+  assert.equal(bonus.length, 3);
+  assert.deepEqual(bonus.map(p => p.amount), [60, 60, 125]);
+  assert.ok(bonus.every(p => p.source === null && p.dmg.type === 'true'));
+  assert.deepEqual(bonus.map(p => p.credit.uid), [1, 1, 2]);
+});
+
+test('四时秋在已选择并获授权的个人常规战使用弱点和5%全能穿透', () => {
+  const h = yanSeasonsFight({ mods: { rank: 3 } });
+  const target = h.spawn('seasonTarget');
+  assert.equal(h.unit(1).s.defIgnorePct, 0.05);
+  assert.equal(h.unit(1).s.resIgnorePct, 0.05);
+  const hit = source => h.b.dealDamage({ source, target, amount: 400, type: 'phys' });
+  close(hit(h.unit(1)), 324);
+  close(hit(h.unit(3)), 100);
+  for (const opts of [
+    { card: false }, { mods: null }, { kind: 'unite' },
+    { extraPlayers: [{ playerId: 'p2', units: [] }] },
+  ]) {
+    const inactive = yanSeasonsFight(opts);
+    assert.equal(inactive.unit(1).s.defIgnorePct, 0);
+    assert.equal(inactive.b.result().yanSeasons, undefined);
+    assert.equal(inactive.b.yanSeasonsIndependentElements, undefined);
+  }
+  assert.equal(yanSeasonsFight({ mods: { rank: 4, winter: true } }).b.yanSeasonsIndependentElements, true);
+});
+
+test('四时重岳携带三技能和成长属性，并上报本棋子的最终计数击杀', () => {
+  const h = yanSeasonsFight({ mods: { rank: 2, chongyueAtkPct: 0.2, chongyueAspd: 15 } });
+  const chongyue = h.unit(4);
+  assert.equal(chongyue.def.charId, 'char_2024_chyue');
+  assert.equal(chongyue.def.skill.index, 2);
+  close(chongyue.s.atk, chongyue.base.atk * 1.2);
+  close(chongyue.s.aspd, chongyue.base.aspd + 15);
+  const target = h.spawn('seasonTarget');
+  target.hp = chongyue.s.atk * 0.25;
+  h.b.dealDamage({ source: chongyue, target, amount: 1, type: 'true', isSkill: true });
+  assert.equal(target.alive, false);
+  h.b.kill(h.spawn('seasonTarget', { countInTotal: false }), chongyue);
+  h.b.kill(h.spawn('seasonTarget'), h.unit(1));
+  const rescued = h.spawn('seasonTarget');
+  h.b.on('kill', ({ victim }) => { if (victim === rescued) victim.hp = 1; });
+  h.b.kill(rescued, chongyue);
+  assert.equal(rescued.alive, true);
+  const raw = h.b.result(), compact = compactResult(raw);
+  assert.deepEqual(raw.yanSeasons, { kills: 1 });
+  assert.deepEqual(compact.yanSeasons, { kills: 1 });
+  assert.equal(isBattleResult(compact), true);
+  assert.equal(isBattleResult({ ...compact, yanSeasons: { kills: -1 } }), false);
+  assert.notEqual(resultDigest(compact).hash, resultDigest({ ...compact, yanSeasons: { kills: 0 } }).hash);
+});
+
+test('四时初春在休整结束按炎干员数 × 激活档数 × 2 叠层，同轮只发放一次', () => {
+  const records = new Map([
+    [YAN_SEASONS_CHONGYUE_ID, { name: '重岳', bonds: ['yanShip'] }],
+    ['yu', { name: '余', bonds: ['yanShip'] }],
+    ['ling', { name: '令', bonds: ['yanShip'] }],
+    ['other', { name: '阿米娅', bonds: [] }],
+  ]);
+  const board = new Map([...records.keys()].map(id => [id, { id, kind: 'chess' }]));
+  const grants = [];
+  const ps = {
+    board, gd: { chess: id => records.get(id) }, hexPicks: [{ name: YAN_SEASONS_CARD }],
+    addLayers: (id, amount, opts) => grants.push([id, amount, opts.reason]),
+  };
+  advanceHexEffects({ round: 1 }, ps, 'prepEnd');
+  advanceHexEffects({ round: 1 }, ps, 'prepEnd');
+  assert.deepEqual(grants, [['yanShip', 12, 'hex']]);
+  board.delete('yu');
+  advanceHexEffects({ round: 2 }, ps, 'prepEnd');
+  assert.deepEqual(grants, [['yanShip', 12, 'hex'], ['yanShip', 4, 'hex']]);
+  assert.match(card(YAN_SEASONS_CARD).effect, /初春[^\n]*× 2 层/);
+});
+
+test('四时重岳在35／45／55依次获得余、黍、夕，在54→55结算升为七阶', () => {
+  const { match, ps } = fixture();
+  try {
+    ps.hexPicks = [{ name: YAN_SEASONS_CARD }];
+    const rewards = [];
+    const names = new Map([['yu', '余'], ['shu', '黍'], ['dusk', '夕']]);
+    const chongyue = { uid: 19, kind: 'chess', id: YAN_SEASONS_CHONGYUE_ID, items: [{ uid: 20, id: 'existing' }] };
+    const view = p => ps.pieceView.call({
+      gd: { chess: id => ({ name: names.get(id), tier: 3, isGolden: true }) }, skinFor: () => null,
+      _itemProgressView: () => ({}), _garrisonTagsView: () => ({}),
+    }, p);
+    const ctx = { hexPicks: ps.hexPicks, gd: { visibleChess: [...names.keys()], chess: id => ({ name: names.get(id) }) },
+      dirty() {}, acquireChess: id => rewards.push(id) };
+    settleHexYanSeasons(ctx, 34, chongyue);
+    assert.deepEqual(rewards, []);
+    settleHexYanSeasons(ctx, 1, chongyue);
+    assert.deepEqual(rewards, ['yu']);
+    settleHexYanSeasons(ctx, 9, chongyue);
+    assert.deepEqual(rewards, ['yu']);
+    settleHexYanSeasons(ctx, 1, chongyue);
+    assert.deepEqual(rewards, ['yu', 'shu']);
+    settleHexYanSeasons(ctx, 9, chongyue);
+    assert.deepEqual(rewards, ['yu', 'shu']);
+    assert.equal(view(chongyue).tier, 3);
+    settleHexYanSeasons(ctx, 1, chongyue);
+    assert.deepEqual(rewards, ['yu', 'shu', 'dusk']);
+    assert.deepEqual(view(chongyue), { ...view({ ...chongyue, meta: null }), tier: 7 });
+    assert.equal(view({ ...chongyue, id: 'regular' }).tier, 3);
+    settleHexYanSeasons(ctx, 10, chongyue);
+    assert.deepEqual(rewards, ['yu', 'shu', 'dusk']);
+    assert.equal(view(chongyue).tier, 7);
+  } finally { match.dispose(); }
+});
+
+test('四时七阶传到战场快照，但不改变基础数据或普通干员', () => {
+  const before = yanSeasonsFight();
+  const after = yanSeasonsFight({ tier: 7 });
+  assert.equal(unitInfo(before.unit(4)).tier, 3);
+  assert.equal(unitInfo(after.unit(4)).tier, 7);
+  assert.equal(unitInfo(after.unit(1)).tier, unitInfo(before.unit(1)).tier);
+  assert.deepEqual(after.unit(4).base, before.unit(4).base);
+});
+
+test('独行之狼同步保留精英、装备和 UID，普通个人战斗的实际伤害与激活叙拉古缺一不可', () => {
+  const { match, ps } = fixture('act3autochess@V3_1_1');
+  try {
+    const wolf = card(LONE_WOLF_CARD);
+    assert.equal(wolf.rarity, '金');
+    assert.equal(ps.privateView().loneWolf, undefined);
+    assert.equal(match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [wolf]]]) }, 0), true);
+    assert.deepEqual(ps.privateView().loneWolf, { damage: 0 });
+    const progress = ps.hexEffectState.loneWolf;
+    const lappland = ps.find(progress.uid).piece;
+    const regularId = lappland.id;
+    assert.equal(regularId, 'chess_char_1_18_b');
+    assert.equal(lappland.poolCopies, 0);
+    assert.equal(ps.allChess().length, 1);
+    const equip = ps.newPiece('item', Object.keys(ps.gd.raw.items)[0]);
+    lappland.items.push(equip);
+    const bounties = ps.bounties.slice();
+    const input = { hexPicks: [LONE_WOLF_CARD], units: [{ uid: lappland.uid, kind: 'chess', chessId: regularId }] };
+    const unit = { kind: 'op', uid: lappland.uid, defId: regularId, stats: { dmg: 39_999.75 } };
+    const result = { perPlayer: { [ps.playerId]: { unitStats: [{ ...unit, dmg: 40_000 }] } } };
+    const battle = { result: () => result, getPlayer: () => ({ input, units: [unit] }) };
+    const field = { players: [ps.playerId], fieldId: `n:${ps.playerId}`, battle, kind: 'normal' };
+    match.phase = PHASE.COMBAT;
+    match._creditHexLoneWolf({ ...field, kind: 'unite' }, result);
+    match._creditHexLoneWolf({ ...field, kind: 'boss', players: [ps.playerId, 'ally'] }, result);
+    match._creditHexLoneWolf(field, { ...result });
+    assert.equal(progress.damage, 0);
+    match._creditHexLoneWolf(field, result);
+    match._creditHexLoneWolf(field, result);
+    assert.equal(progress.damage, 39_999.75);
+    assert.deepEqual(ps.privateView().loneWolf, { damage: 39_999.75 });
+    match.round = 2;
+    unit.stats.dmg = .25;
+    match._creditHexLoneWolf(field, result);
+    assert.equal(progress.damage, 40_000);
+    match.phase = PHASE.SETTLE;
+    ps.addLayers('siracusaShip', 150 - (ps.layers.siracusaShip || 0));
+    assert.equal(ps.bonds.siracusaShip.active, false);
+    assert.equal(lappland.id, regularId);
+    ps.bondCountBonus.siracusaShip = 6;
+    ps.recompute();
+    assert.equal(progress.layersReached, true);
+    assert.equal(progress.transformed, true);
+    assert.equal(ps.find(lappland.uid).piece, lappland);
+    assert.equal(lappland.id, 'chess_char_6_06_b');
+    assert.equal(lappland.poolCopies, 0);
+    assert.equal(ps.gd.chess(lappland.id).isGolden, true);
+    assert.equal(lappland.items[0], equip);
+    assert.deepEqual(ps.bounties, bounties);
+    assert.equal(ps.allChess().length, 1);
+  } finally { match.dispose(); }
+});
+
+test('拉特兰双星只在 V3_1_1 解锁，独占七阶新约能天使且不污染常规盟约', () => {
+  const { match, ps } = fixture(LATERANO_TWINS_VERSION);
+  const old = fixture('act3autochess@V3_1');
+  try {
+    const twins = card(LATERANO_TWINS_CARD);
+    assert.equal(old.match.hexPickAvailable(old.ps, twins), false);
+    assert.equal(old.ps.gd.chess(LATERANO_TWINS_ANGEL_ID), null);
+    assert.equal(ps.privateView().lateranoTwins, undefined);
+    assert.equal(ps.gd.visibleChess.includes(LATERANO_TWINS_ANGEL_ID), false);
+    assert.equal(ps.acquireChess(LATERANO_TWINS_ANGEL_ID, { ignoreBan: true }), null);
+    assert.equal(match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [twins]]]) }, 0), true);
+    const lemuen = ps.allChess().find(p => p.id === 'chess_char_6_18_a');
+    assert.ok(lemuen);
+    assert.deepEqual(ps.battleInput().hexMods.lateranoTwins, { ammoSpent: 0, mask: 0 });
+    assert.equal(ps.bonds.lateranoTwins, undefined);
+    assert.equal(ps.privateView().bonds.find(b => b.bondId === 'lateranoTwins').count, 0);
+    const record = ps.gd.chess(LATERANO_TWINS_ANGEL_ID);
+    assert.equal(record.tier, 7);
+    assert.equal(record.trait, null);
+    assert.equal(ps.gd.goldenIdOf(LATERANO_TWINS_ANGEL_ID), null);
+    assert.deepEqual(ps.loadoutFor(record), { skillIndex: 2, moduleId: null, potential: null, cultivate: null });
+  } finally { match.dispose(); old.match.dispose(); }
+});
+
+test('拉特兰双星只结算权威本人普通战斗，层数保留余数，实耗解锁、原位精锐与下轮幸运', () => {
+  const { match, ps } = fixture(LATERANO_TWINS_VERSION);
+  try {
+    const twins = card(LATERANO_TWINS_CARD);
+    assert.equal(match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [twins]]]) }, 0), true);
+    const s = ps.hexEffectState.lateranoTwins;
+    const position = (piece, key) => {
+      const slot = ps.find(piece.uid);
+      ps[slot.area][slot.idx] = null;
+      ps.board.set(key, piece);
+      ps.recompute();
+    };
+    const lemuen = ps.allChess().find(p => p.id === 'chess_char_6_18_a');
+    position(lemuen, '0,0');
+    const player = { input: ps.battleInput(), lateranoTwins: { ammoSpent: 51, lemuenSpent: 50, angelSpent: 0 } };
+    const result = { perPlayer: { p1: {} } };
+    const field = { kind: 'normal', fieldId: 'n:p1', players: ['p1'], spec: { kind: 'normal', players: [player.input], flags: { layerGainsEnabled: false } },
+      battle: { result: () => result, getPlayer: () => player } };
+    assert.equal(match._authorityFor(field), null);
+    assert.equal(validateClientResult(field.spec, result).reason, 'laterano twins requires server authority');
+    assert.equal(ps.battleInput({ kind: 'unite' }).hexMods, undefined);
+    for (const [f, r] of [[{ ...field, kind: 'boss' }, result], [{ ...field, kind: 'unite' }, result],
+      [{ ...field, players: ['p1', 'p2'] }, result], [{ ...field, cc: true, resultSource: 'client' }, result], [field, { ...result }]]) {
+      match._creditHexLateranoTwins(f, r);
+    }
+    assert.equal(s.ammoSpent, 0);
+    match._creditHexLateranoTwins(field, result);
+    match._creditHexLateranoTwins(field, result);
+    assert.equal(s.ammoSpent, 51);
+    assert.equal(ps.privateView().bonds.find(b => b.bondId === 'lateranoTwins').layers, 25);
+    settleHexLateranoTwins(ps);
+    assert.equal(s.angelGranted, false);
+    match.round++;
+    player.input = ps.battleInput();
+    assert.deepEqual(player.input.hexMods.lateranoTwins, { ammoSpent: 51, mask: 1 });
+    player.lateranoTwins = { ammoSpent: 17, lemuenSpent: 16, angelSpent: 0 };
+    match._creditHexLateranoTwins(field, result);
+    settleHexLateranoTwins(ps);
+    const angel = ps.find(s.angelUid).piece;
+    assert.equal(angel.id, LATERANO_TWINS_ANGEL_ID);
+    assert.equal(angel.poolCopies, 0);
+    assert.equal(ps.acquireChess(LATERANO_TWINS_ANGEL_ID, { source: 'lateranoTwins', ignoreBan: true }), null);
+    const equip = ps.newPiece('item', Object.keys(ps.gd.raw.items)[0]);
+    angel.items.push(equip);
+    position(angel, '0,1');
+    match.round++;
+    player.input = ps.battleInput();
+    assert.equal(player.input.hexMods.lateranoTwins.mask, 3);
+    player.lateranoTwins = { ammoSpent: 134, lemuenSpent: 2, angelSpent: 132 };
+    const luckyBefore = ps.shop.lucky || 0;
+    const offersBefore = ps.offers.length;
+    match._creditHexLateranoTwins({ ...field, cc: true, resultSource: 'server' }, result);
+    assert.equal(s.pendingLucky, 2);
+    assert.equal(angel.id, LATERANO_TWINS_ANGEL_ID);
+    settleHexLateranoTwins(ps);
+    assert.equal(angel.id, LATERANO_TWINS_ANGEL_ELITE_ID);
+    assert.equal(ps.find(s.angelUid).piece, angel);
+    assert.equal(ps.find(s.angelUid).area, 'board');
+    assert.deepEqual(angel.items, [equip]);
+    assert.equal(ps.offers.length, offersBefore);
+    assert.equal(ps.shop.lucky || 0, luckyBefore);
+    match.round++;
+    advanceHexEffects(match, ps, 'prepStart');
+    advanceHexEffects(match, ps, 'prepStart');
+    assert.equal(ps.shop.lucky, luckyBefore + 2);
+    assert.equal(s.pendingLucky, 0);
+  } finally { match.dispose(); }
+});
 
 // ── 盟约卡发放规则（0.1.7：不再随盟约禁用消失）─────────────────────────────
 test('盟约卡只在第 1 次发放出现，但不会因绑定盟约被禁用而消失', () => {

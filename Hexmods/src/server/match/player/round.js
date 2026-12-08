@@ -11,7 +11,7 @@ import { equippedItemProgress } from '../itemProgress.js';
 import { garrisonShowTags } from '../showTags.js';
 import { syncCommand, commandBattleInput, commandBondOverrides, keepsFunds } from '../bandCommands.js';
 import { computeBonds, bondSnapshot, activatedLayers, bondsWithGains, pieceBonds } from '../bondsMeta.js';
-import { hexDeepSeaState, onHexBondsActivated } from '../hexEffects.js';
+import { hexDeepSeaState, hexLateranoTwinsBattleMods, hexYanSeasonsBattleMods, onHexBondsActivated, updateHexLoneWolf, yanSeasonsPromotedTier } from '../hexEffects.js';
 import { giftBattleMods } from '../endlessGift.js';
 
 export class PlayerRound {
@@ -119,6 +119,7 @@ export class PlayerRound {
     syncCommand(this);
     this.dirty();
     this._reportActiveBonds(before, this.bonds);
+    updateHexLoneWolf(this);
   }
 
   /**
@@ -179,6 +180,8 @@ export class PlayerRound {
     for (const { r, c, piece } of boardOrder(this.board)) {
       if (piece.kind === 'chess') {
         const u = { uid: piece.uid, kind: 'chess', chessId: piece.id, row: r, col: c, dir: pieceDir(piece), items: (piece.items || []).map((i) => i.id) };
+        const promotedTier = yanSeasonsPromotedTier(piece);
+        if (promotedTier !== undefined) u.tier = promotedTier;
         const deepSea = deepSeaEnabled && hexDeepSeaState(piece.meta?.hexDeepSea);
         if (deepSea) u.hexDeepSea = deepSea;
         const progress = equippedItemProgress(this, piece);
@@ -228,6 +231,8 @@ export class PlayerRound {
       if (reached) bonds = bondsWithGains(bonds, this.pendingLayerGains, { gd: this.gd, uncap: this.m.globalSettings?.bondLayerUncap === true });
     }
     const bandProgress = this.bandProgressView();
+    const yanSeasons = kind === 'normal' && hexYanSeasonsBattleMods(this);
+    const lateranoTwins = kind === 'normal' && hexLateranoTwinsBattleMods(this, units);
     const input = {
       playerId: this.playerId,
       seat: this.seat,
@@ -236,6 +241,7 @@ export class PlayerRound {
       units,
       ...commandBattleInput(this, units),
       bonds: bondSnapshot(bonds),
+      ...(yanSeasons || lateranoTwins ? { hexMods: { ...(yanSeasons ? { yanSeasons } : {}), ...(lateranoTwins ? { lateranoTwins } : {}) } } : {}),
       ...(deepSeaEnabled ? { hexDeepSeaEnabled: true } : kind !== 'normal' ? { hexDeepSeaEnabled: false } : {}),
       ...(this.hexPicks?.length ? { hexPicks: this.hexPicks.map(p => p.name) } : {}),
       // 无尽恩赐（beta）：全属性 / 全能穿透 / 伤害转弱点，只在本人的战斗里生效

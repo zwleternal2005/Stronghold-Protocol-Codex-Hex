@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.stronghold.hex.android"
+    android:versionCode="20601" android:versionName="0.2.6-android.1">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <application android:allowBackup="false" android:extractNativeLibs="true"
+        android:label="卫戍协议：规程" android:icon="@drawable/ic_launcher"
+        android:networkSecurityConfig="@xml/network_security_config" android:theme="@style/GameTheme">
+        <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <service android:name=".GameService" android:exported="false" android:process=":game" />
+        <provider android:name=".UpdateFileProvider" android:authorities="org.stronghold.hex.android.updates"
+            android:exported="false" android:grantUriPermissions="true" />
+    </application>
+</manifest>

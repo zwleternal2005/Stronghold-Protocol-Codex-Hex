@@ -7,6 +7,74 @@ import { HEX_CATALOG } from '../shared/hexCatalog.js';
 import { Match } from '../server/match/Match.js';
 import { getVersionData } from '../server/data.js';
 import { VirtualScheduler } from '../server/match/scheduler.js';
+import { DataSource } from '../server/sim/simdata.js';
+import { LATERANO_TWINS_CARD, LATERANO_TWINS_VERSION, LATERANO_TWINS_ANGEL_ID } from '../shared/diy.js';
+
+function twinsFight({ mask = 3, kind = 'normal', spent = 5, selected = true } = {}) {
+  const raw = getVersionData(LATERANO_TWINS_VERSION, { log: { warn() {}, error() {} } });
+  const data = new DataSource(raw, null);
+  const units = [];
+  if (mask & 1) units.push({ uid: 1, kind: 'chess', chessId: 'chess_char_6_18_a', skillIndex: 2, row: 10, col: 3 });
+  if (mask & 2) units.push({ uid: 2, kind: 'chess', chessId: LATERANO_TWINS_ANGEL_ID, row: 10, col: 4 });
+  units.push({ uid: 3, kind: 'chess', chessId: 'chess_char_6_13_a', row: 10, col: 5 });
+  return makeBattle({ kind, data, players: [{ playerId: 'p1', units, hexPicks: selected ? [LATERANO_TWINS_CARD] : [],
+    hexMods: { lateranoTwins: { ammoSpent: spent, mask } } }], timeLimit: 20 });
+}
+
+const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} ≠ ${expected}`);
+
+test('双星实际弹药在本场提升层数，隐藏七阶使用原生三技能与追加弹仓', () => {
+  const h = twinsFight();
+  const control = twinsFight({ selected: false });
+  h.b.start();
+  control.b.start();
+  const lemuen = h.unit(1), angel = h.unit(2), native = h.unit(3);
+  assert.equal(angel.def.tier, 7);
+  assert.equal(angel.def.skill.index, 2);
+  assert.equal(angel.profile.hpDrain, 0);
+  assert.equal(angel.skill.kind, 'ammo');
+  near(angel.s.atk - control.unit(2).s.atk, angel.base.atk * 0.02);
+  near(lemuen.s.aspd - control.unit(1).s.aspd, 1);
+  near(native.s.atk, control.unit(3).s.atk);
+  assert.ok(angel.skill.activate('test', { free: true }));
+  assert.ok(control.unit(2).skill.activate('test', { free: true }));
+  const unmodified = control.unit(2).skill.ammoMax;
+  assert.equal(angel.skill.ammoMax, unmodified + Math.floor(unmodified * 0.1));
+  angel.skill.useAmmo();
+  near(angel.s.atk - control.unit(2).s.atk, angel.base.atk * 0.03);
+  const pp = h.b.getPlayer('p1');
+  assert.deepEqual(pp.lateranoTwins, { ammoSpent: 1, lemuenSpent: 0, angelSpent: 1 });
+  assert.ok(lemuen.skill.activate('test', { free: true }));
+  lemuen.skill.useAmmo();
+  near(angel.s.defIgnorePct - control.unit(2).s.defIgnorePct, 0.0025);
+  near(angel.s.resIgnorePct - control.unit(2).s.resIgnorePct, 0.0025);
+  assert.deepEqual(pp.lateranoTwins, { ammoSpent: 2, lemuenSpent: 1, angelSpent: 1 });
+  const enemyKey = Object.keys(getVersionData(LATERANO_TWINS_VERSION).enemies)[0];
+  const target = h.spawn(enemyKey);
+  target.hp = 5000;
+  const bonuses = [];
+  h.b.on('damageApplied', ev => { if (ev.dmg.tags.includes('hex:lateranoTwins:true')) bonuses.push(ev); });
+  h.b.dealDamage({ source: lemuen, target, amount: 410, type: 'true', calculation: 'resolved', isAttack: true });
+  h.b.dealDamage({ source: lemuen, target, amount: 410, type: 'true', calculation: 'resolved', isSkill: true, tags: ['dot'] });
+  assert.equal(bonuses.length, 1);
+  near(bonuses[0].amount, 4.1);
+  assert.equal(bonuses[0].credit, lemuen);
+  assert.equal(h.b.errorCount, 0);
+});
+
+test('双星只有编入本方普通战才记实耗，单星不触发双人穿透', () => {
+  for (const cfg of [{ mask: 1 }, { mask: 0 }, { kind: 'unite' }, { kind: 'boss' }, { kind: 'hidden' }]) {
+    const h = twinsFight(cfg);
+    h.b.start();
+    const pp = h.b.getPlayer('p1');
+    const unit = h.unit(1) ?? h.unit(3);
+    h.b.emit('ammoSpent', { unit, count: 130 });
+    if (cfg.mask === 1) {
+      assert.deepEqual(pp.lateranoTwins, { ammoSpent: 130, lemuenSpent: 130, angelSpent: 0 });
+      near(unit.s.defIgnorePct, 0);
+    } else assert.equal(pp.lateranoTwins, undefined);
+  }
+});
 
 const defs = { chess: {
   solo: chessRec({ id: 'solo', bonds: ['soloShip'], skill: { spCost: 100 } }),

@@ -193,12 +193,13 @@ export default {
       return placed;
     };
     /** S3 bullets: spend `n` (the skill ends with the last). */
-    const spendAmmo = (battle, unit, n) => {
+    const spendAmmo = (unit, n) => {
       const sk = unit.skill, w = unit.mem.wang;
       if (!sk || sk.id !== S3 || !sk.active || !(n > 0)) return;
-      w.ammo = Math.max(0, w.ammo - n);
+      const spent = Math.min(n, w.ammo);
+      w.ammo -= spent;
       sk.ammoLeft = w.ammo;
-      if (battle.hasHook('ammoUsed')) battle.emit('ammoUsed', { unit, left: w.ammo, skill: sk });
+      sk.emitAmmoUsed(w.ammo, spent);
       if (w.ammo <= 0) sk.end('ammo');
     };
     const inHerRange = (unit, r, c) => !!unit.rangeKeySet?.has(keyOf(r, c));
@@ -218,7 +219,7 @@ export default {
         w.followers = w.followers.filter((f) => f.r !== r || f.c !== c);
         if (!b.redeploy(stone, { free: false })) { if (w.followers.length !== before) b.fx('disappear', { x: c, y: r, id: unit.id }); return; }
         sched.cancel();
-        if (s3on) spendAmmo(b, unit, dropFollowers(b, unit, r, c, Math.min(S3_EXTRA, w.ammo)));
+        if (s3on) spendAmmo(unit, dropFollowers(b, unit, r, c, Math.min(S3_EXTRA, w.ammo)));
         else dropFollowers(b, unit, r, c, 1);
       }, { owner: unit });
     };

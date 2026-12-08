@@ -54,6 +54,7 @@ import { remainingDistance } from './ai.js';
 import { toDataSource, normalizeRoute, normalizeStage } from './simdata.js';
 import { installContent } from './content/index.js';
 import { BattlePlayers } from './battle/players.js';
+import { initYanSeasons, initLateranoTwins } from './battle/hexmods.js';
 import { BattleLifecycle } from './battle/lifecycle.js';
 import { BattleHooks } from './battle/hooks.js';
 import { BattleSpawns } from './battle/spawns.js';
@@ -169,6 +170,8 @@ export class Battle {
     this.players = [];
     this._perPlayer = Object.create(null);
     for (const p of opts.players ?? []) if (p && typeof p === 'object') this._addPlayer(p);
+    initYanSeasons(this);
+    initLateranoTwins(this);
 
     // ---- spawns
     this._pending = [];

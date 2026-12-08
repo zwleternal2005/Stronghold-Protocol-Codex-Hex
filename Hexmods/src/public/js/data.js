@@ -46,6 +46,17 @@
 import { useEffect, useReducer } from '../vendor/hooks.module.js';
 import { applyFileOverlay } from '../../shared/i18nData.js';
 import { canonicalLang } from '../../shared/i18nPacks.js';
+import {
+  YAN_SEASONS_BOND, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord,
+  LATERANO_TWINS_VERSION, LATERANO_TWINS_BOND, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID,
+  lateranoTwinsBondRecord, lateranoTwinsAngelRecord,
+} from '../../shared/diy.js';
+
+// Fourth season unlocks only through the hex. Keep it out of the public data lists.
+const YAN_SEASONS_DISPLAY = Object.freeze({
+  bondId: YAN_SEASONS_BOND, name: '四时', noStack: true,
+  thresholds: [1, 2, 3, 4], members: ['chess_char_4_07_a', 'chess_char_5_05_a', 'chess_char_6_17_a', YAN_SEASONS_CHONGYUE_ID],
+});
 
 /** Known data files (name → URL basename). Unknown names are allowed too (`/data/<name>.json`). */
 export const DATA_FILES = Object.freeze({
@@ -455,6 +466,15 @@ export function createDataStore(opts = {}) {
     /** Record by id from a loaded file (null when unknown / not loaded). */
     lookup(name, id) {
       if (id == null) return null;
+      if (name === 'bonds' && id === YAN_SEASONS_BOND) return YAN_SEASONS_DISPLAY;
+      if (name === 'chess' && id === YAN_SEASONS_CHONGYUE_ID) return yanSeasonsChongyueRecord({ backups: this.get('backups') });
+      if (name === 'bonds' && id === LATERANO_TWINS_BOND) {
+        return this.get('config')?.version?.id === LATERANO_TWINS_VERSION ? lateranoTwinsBondRecord() : null;
+      }
+      if (name === 'chess' && (id === LATERANO_TWINS_ANGEL_ID || id === LATERANO_TWINS_ANGEL_ELITE_ID)) {
+        return this.get('config')?.version?.id === LATERANO_TWINS_VERSION
+          ? lateranoTwinsAngelRecord({ backups: this.get('backups') }, id === LATERANO_TWINS_ANGEL_ELITE_ID) : null;
+      }
       return index(name)?.get(String(id)) ?? null;
     },
     /**

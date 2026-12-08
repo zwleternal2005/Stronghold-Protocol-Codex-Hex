@@ -1269,6 +1269,9 @@
 .ff-unit.is-golden .ff-unit__art { border-color: var(--gold); box-shadow: 0 0 8px rgba(255, 198, 0, .6); }
 .ff-unit.is-boss .ff-unit__art { border-width: 3px; box-shadow: 0 0 14px rgba(255, 60, 40, .7); }
 .ff-unit.is-skill .ff-unit__art { box-shadow: 0 0 10px rgba(255, 198, 0, .9); }
+.ff-piece.is-tier-seven .ff-piece__art,
+.ff-unit.is-tier-seven .ff-unit__art { border-color: var(--tier-7-gold); background: var(--tier-7-purple); box-shadow: 0 0 8px var(--tier-7); }
+.ff-unit__tier { position: absolute; left: 0; top: 0; }
 .ff-unit.is-stunned { filter: grayscale(.6) brightness(.8); }
 .ff-unit.is-dead { opacity: 0; }
 .ff-unit.is-fly { margin-top: -6%; }

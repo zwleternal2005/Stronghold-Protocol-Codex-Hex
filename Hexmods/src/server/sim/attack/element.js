@@ -24,12 +24,11 @@
 // hooks get `source: null`, so no content keyed on the attacker (ATK ×1.5 vs 海怪, 精准狙击镜, bond / module 伤害提升,
 // reflect, "受到来自…的伤害") touches it; the hook ctx's `credit` and the kill / stats keep the filler ("元素爆发本身来源于
 // 造成“爆条”的元素损伤的来源").
-// 爆发冷却 (PRTS 元素, "阻回" after a burst): for the burst's duration (the `<el>Burst` buff) NO element of the unit can
-// fill or be recovered (reduceElement) — the bursting gauge shows full — and when it ends EVERY gauge of the unit
-// resets to 0. A burst that is still resolving (its `elementBurst` hook runs before the `<el>Burst` lock exists) already
-// counts as locked (`unit.burstPending[el]`), so a hook that spreads an element back (淤困 parasite hosts next to each
-// other) cannot re-burst the unit recursively. The unit's shown gauge (the fullest, "当前损伤元素") and its cooldown
-// travel in b.snap `elem` (elementView).
+// 爆发冷却 (PRTS 元素, "阻回" after a burst): normally a `<el>Burst` buff prevents all gauges on the unit from filling or
+// recovering and resets them all when it ends. In the 暮冬 battle, each enemy's burst only locks and resets its own gauge.
+// `unit.burstPending[el]` applies the same lock while the `elementBurst` hook runs before the buff is added, preventing
+// recursive bursts of a locked gauge (e.g. 淤困 parasite hosts spreading a burst back to its original target).
+// The unit's shown gauge and its cooldown travel in b.snap `elem` (elementView).
 // 元素伤害 (HP damage of an element) is the DamageInfo type 'elemental' (+ optional `element` for display): no DEF/RES
 // (元素抗性 instead), no probability dodge (dodgePhys / dodgeArts are phys / arts only), but an injury dodge that
 // names every HP type (圣约送葬人 S2) can cancel it, × source dmgDealtMul × target elementalTakenMul (元素脆弱) only —
@@ -46,13 +45,16 @@ import { hasHp, sleepBlocks, liftoffEvades } from './helpers.js';
 
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-/**
- * Are `target`'s element gauges locked (爆发冷却, see header): a burst's `<el>Burst` lock is up (any element — the lock
- * holds every gauge of the unit), or a burst of the unit is resolving right now. The element argument of older callers
- * is ignored.
- */
-export function burstLocked(target) {
+function independentGauges(battle, target) {
+  return target.side === 'enemy' && battle?.yanSeasonsIndependentElements === true;
+}
+
+/** Without an element, report any burst (including one still resolving). Ordinary battles lock all gauges. */
+export function burstLocked(target, el = null, battle = null) {
   const p = target.burstPending;
+  if (el && independentGauges(battle, target)) {
+    return !!p?.[el] || target.buffs.some((b) => b.key === `${el}Burst` && b.flags?.burstLock);
+  }
   if (p) for (const k in p) if (p[k]) return true;
   return !!target.s.flags.burstLock;
 }
@@ -68,8 +70,9 @@ function burstLockOf(u) {
  * The element gauge a unit shows (b.snap `elem`, render/units.js): null when every gauge is empty and no burst
  * cooldown runs. Official display (PRTS 元素): one icon, the "当前损伤元素" — the fullest gauge, i.e. the least 元素值
  * left (ties: the lower official element id, constants.js ELEMENT_ORDER) — with a white bar of its remaining 元素值;
- * during a 爆发冷却 the bursting element, refilling over the cooldown. Returns `[el, fill, cooldownEnd (game s),
- * cooldown (s)]`; the two cooldown numbers are 0 outside a cooldown. `fill` has 2 decimals and is rounded DOWN
+ * during a 爆发冷却, the active burst with the longest time left, refilling over its own cooldown. Returns
+ * `[el, fill, cooldownEnd (game s), cooldown (s)]`; both cooldown numbers are 0 outside a cooldown.
+ * `fill` has 2 decimals and is rounded DOWN
  * (0.01–0.99 while no burst runs, 1 during one), so the remainder shown (1 − fill) is never less than what is left —
  * except that a first chip of less than 1 % (under 10 元素值 of 1000) already shows as 1 % taken — and the bar only
  * runs out when the gauge bursts (user playtest #6). `now` = the battle time.
@@ -110,10 +113,10 @@ export function applyElement(battle, ctx) {
   if (!hasHp(target)) return 0; // a killing blow's rider: the target is dead, nothing fills or bursts (header)
   if (target.s.flags.invulnerable || sleepBlocks(target, source, dmg)) return 0;
   if (liftoffEvades(target, source, dmg)) return 0;
-  if (burstLocked(target, el)) return 0;
+  if (burstLocked(target, el, battle)) return 0;
   if (battle._hooks.elementHit) {
     battle.emit('elementHit', { source, credit, target, dmg });
-    if (dmg.cancel || !target.alive || !target.deployed || burstLocked(target, el)) return 0;
+    if (dmg.cancel || !target.alive || !target.deployed || burstLocked(target, el, battle)) return 0;
     if (dmg.type !== 'element') return battle.dealDamage(source, target, dmg, { credit }); // a handler converted it
   }
   const max = target.gaugeMax;
@@ -133,12 +136,10 @@ export function applyElement(battle, ctx) {
 }
 
 /**
- * A burst (see header): side-aware official effects; the `<el>Burst` buff is the 爆发冷却 that locks every gauge of the
- * unit for its duration. The unit is marked `burstPending[el]` while the burst resolves (hook, lock, hits), so nothing
- * re-bursts it in the meantime.
+ * A burst (see header): apply the side's normal effects and mark the gauge pending while the burst resolves.
  */
 export function elementBurst(battle, source, target, el, credit = source) {
-  if (!ELEMENT[el] || !target.alive || burstLocked(target)) return;
+  if (!ELEMENT[el] || !target.alive || burstLocked(target, el, battle)) return;
   const pending = target.burstPending || (target.burstPending = {});
   pending[el] = true;
   try { resolveBurst(battle, source, target, el, credit); } finally { pending[el] = false; }
@@ -147,8 +148,8 @@ export function elementBurst(battle, source, target, el, credit = source) {
 function resolveBurst(battle, source, target, el, credit) {
   const cfg = ELEMENT[el];
   target.elem[el] = target.gaugeMax;
-  // the cooldown's end restores every element of the unit ("随后单位所有种类的元素值恢复至最大值")
-  const reset = () => { for (const k of ELEMENT_ORDER) if (k in target.elem) target.elem[k] = 0; };
+  const resetGauges = independentGauges(battle, target) ? [el] : ELEMENT_ORDER;
+  const reset = () => { for (const k of resetGauges) if (k in target.elem) target.elem[k] = 0; };
   battle.fx('burst', { x: target.x, y: target.y, id: target.id, element: el });
   if (battle._hooks.elementBurst) battle.emit('elementBurst', { source, credit, target, element: el });
   if (!target.alive) { reset(); return; }
@@ -228,14 +229,16 @@ export function palsyBuff(n) {
 /**
  * Element healing (e.g. wandermedic "回复元素损伤"): lowers element `el`, or — without `el` — EVERY element type, each
  * by `amount` on its own (PRTS 菲莱 备注: clearing = "一次等同于自身最大元素值（通常为1000）的全类型元素损伤治疗").
- * Returns the total removed. Nothing recovers during a burst cooldown ("爆发冷却状态下，单位所有类型的元素值均无法损失、
- * 无法被其他手段回复").
+ * Returns the total removed. In 暮冬 an enemy recovers each unlocked gauge; otherwise any burst blocks all recovery.
  */
-export function healElement(target, amount, el = null) {
+export function healElement(target, amount, el = null, battle = null) {
+  if (!target?.elem || !(amount > 0)) return 0;
+  const independent = independentGauges(battle, target);
+  if (!independent && burstLocked(target)) return 0;
   let removed = 0;
-  if (!target || !target.elem || burstLocked(target) || !(amount > 0)) return 0;
   const els = el ? [el] : Object.keys(target.elem);
   for (const k of els) {
+    if (independent && burstLocked(target, k, battle)) continue;
     const take = Math.min(target.elem[k] || 0, amount);
     if (take > 0) { target.elem[k] -= take; removed += take; }
   }

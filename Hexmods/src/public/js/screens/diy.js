@@ -35,8 +35,8 @@ import { t } from '../../../shared/i18n.js';
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 
-/** The data the 自选 rules read (shared/diy.js): chess.json + backups.json (localized copies). */
-export const diyData = () => ({ chess: data.get('chess'), backups: data.get('backups') });
+/** The localized data the 自选 rules read, including season-specific restrictions. */
+export const diyData = () => ({ config: data.get('config'), chess: data.get('chess'), backups: data.get('backups') });
 
 /** A unit summary's avatar / portrait URL (a backups.json unit or a composed record). */
 const avatarRecord = (unit, elite = false) => unit && { charId: unit.charId, assets: { avatar: elite ? unit.assets?.avatarGolden : unit.assets?.avatar } };

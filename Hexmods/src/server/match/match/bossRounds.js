@@ -173,6 +173,7 @@ export class MatchBoss {
       this.fields = recs;
       for (const f of recs) {
         f.mode = 'server';
+        f.resultSource = 'server';
         // a CreditPool with nothing acknowledged credits everything; it counts this field's damage for b.pool `acked`
         f.credit = new CreditPool(pool);
         f.battle = this._specBattle(f.spec, { sharedBoss: f.credit });
@@ -576,6 +577,7 @@ export class MatchBoss {
     const victory = this._finalEnding ? this._finalEnding === 'cleared' : this.bossPool.hp <= 0;
     for (const f of this.fields) {
       const res = resultOf(f);
+      this._creditHexLoneWolf(f, res);
       this._collectSimErrors(f, res);
       f.live = false;
       for (const pid of f.players) {

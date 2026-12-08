@@ -6,6 +6,7 @@
 
 import { ERR } from '../../../shared/constants.js';
 import { freeSlot } from '../board.js';
+import { hexEquipmentPriceDelta } from '../hexEffects.js';
 import { OK, fail } from './common.js';
 
 /** 变形同构体 buys for a flat price (the owner's number, 2026-12-04). */
@@ -60,13 +61,14 @@ export class PlayerMorphShop {
       list.sort((a, b) => (a.tier - b.tier) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       groups.push({ bondId, bondName: this.gd.bond(bondId)?.name || bondId, items: list });
     }
-    return { bodyId: morphBodyId(this.gd), bodyPrice: MORPH_BODY_PRICE, groups };
+    const bodyPrice = MORPH_BODY_PRICE + hexEquipmentPriceDelta(this);
+    return { bodyId: morphBodyId(this.gd), bodyPrice, groups };
   }
 
-  /** Shelf price of an equipment as the 转职商店 sells it (溢价 MORPH_MARKUP 倍). */
+  /** Price of a listed equipment after the vendor markup and applicable discount. */
   morphPriceOf(rec) {
     const base = Number.isFinite(rec?.price) ? Math.max(0, Math.trunc(rec.price)) : 0;
-    return base * MORPH_MARKUP;
+    return Math.max(0, base * MORPH_MARKUP + hexEquipmentPriceDelta(this));
   }
 
   /** A regular hand slot is needed exactly where g.buy needs one. */
@@ -84,19 +86,20 @@ export class PlayerMorphShop {
     return OK;
   }
 
-  /** g.morphBody: buy one 变形同构体 for a flat MORPH_BODY_PRICE. */
+  /** g.morphBody: buy one 变形同构体 at the vendor's body price. */
   buyMorphBody() {
     const g = this._gate(); if (g) return g;
     const id = morphBodyId(this.gd);
     if (!id) return fail(ERR.BAD_TARGET, 'no morph body in this data set');
     if (this._morphHandFull('item')) return fail(ERR.HAND_FULL);
-    if (!this.canAfford(MORPH_BODY_PRICE)) return fail(ERR.NO_FUNDS);
-    this.spend(MORPH_BODY_PRICE);
+    const price = MORPH_BODY_PRICE + hexEquipmentPriceDelta(this);
+    if (!this.canAfford(price)) return fail(ERR.NO_FUNDS);
+    this.spend(price);
     // The vendor keeps its own supply: like a displayed shop slot it is never sold out, and a missing copy is
     // recorded as pool debt instead of turning the purchase down (see acquireItem's `displayed`).
     const piece = this.acquireItem(id, { source: 'morph', displayed: true });
     if (!piece) return fail(ERR.SOLD_OUT);
-    return this._morphBought(piece, MORPH_BODY_PRICE, id);
+    return this._morphBought(piece, price, id);
   }
 
   /**

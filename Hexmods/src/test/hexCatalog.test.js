@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HEX_CATALOG, HEX_NATURAL_RULES, HEX_BOND_ICON } from '../shared/hexCatalog.js';
+import { HEX_CATALOG, HEX_NATURAL_RULES, HEX_BOND_ICON, LONE_WOLF_CARD } from '../shared/hexCatalog.js';
 import { HEX_LOGOS } from '../public/js/ui/hexLogos.js';
+import { hexIconSrc, yanSeasonsIcon, lateranoTwinsIcon, hexPresentationClass } from '../public/js/ui/hexIcon.js';
+import { YAN_SEASONS_CARD, LATERANO_TWINS_CARD } from '../shared/diy.js';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -29,14 +31,14 @@ const byName = name => HEX_CATALOG.find(entry => entry.name === name);
 test('目录包含全部名称、品质和非空效果原文', () => {
   const expected = {
     银: ['一阶增援', '维多利亚的低级补给', '可露希尔的资金夹', '炎小队增援', '阿戈尔小队增援', '卡西米尔小队增援', '莱塔尼亚小队增援', '萨尔贡小队增援', '维多利亚小队增援', '乌萨斯小队增援', '谢拉格小队增援', '叙拉古小队增援', '伊比利亚小队增援', '人生切片', '小小运营下', '安慰奖', '随机白银', '低阶调香', '众志合一', '苟住', '产能不足喵', '再就业回执', '空装上阵', '备用电容', '热身完毕', '结阵', '坚定风采', '幸运币', '身份证明', '理财产品', '紧急调度'],
-    金: ['奇迹！', '真知灼见', '不再孤独', '屠宰与手术', '愈合于铿锵战火', '随机黄金', '众志合一+', '真得苟住', '真的产能不足喵', '花到上头', '超前投资', '重奏之影', '余音护航', '偏科补课', '坚定风采+', '引火成书', '重锤回响', '背水一战', '海克斯装备集成', '奇迹中的幸运', '量贩式幸运', '老实赚钱很枯燥吧',
-      '身份证明+', '紧急调度+', '兔兔的理财计划', '可露希尔的理财计划', '我打电话叫人了', '装备返现', '招募返现',
+    金: ['奇迹！', '真知灼见', '不再孤独', LONE_WOLF_CARD, '屠宰与手术', '愈合于铿锵战火', '随机黄金', '众志合一+', '真得苟住', '真的产能不足喵', '花到上头', '超前投资', '重奏之影', '余音护航', '偏科补课', '坚定风采+', '引火成书', '重锤回响', '背水一战', '海克斯装备集成', '第四艺术', '奇迹中的幸运', '量贩式幸运', '老实赚钱很枯燥吧',
+      '身份证明+', '紧急调度+', '兔兔的理财计划', '可露希尔的理财计划', '我打电话叫人了', '内部推荐', '装备返现', '招募返现',
       '千变万化', '永不后退', '收割生命', '动能射击', '驱逐警戒', '夜莺', '不朽赐福'],
-    彩: ['华尔街之狼', '文火猛炖', '真正的奇迹！', '众志合一++', '血多不疼', '真的真的产能不足喵', '越级调度', '技力传递', '少而精', '第四艺术', '名刀司命！', '花到上头++', '魔王冠冕', '深海倾灭', '幸运儿！', '内部推荐', '定向寻访', '清仓大促销', '下雨了',
+    彩: ['华尔街之狼', '文火猛炖', '真正的奇迹！', '众志合一++', '血多不疼', '真的真的产能不足喵', '越级调度', '技力传递', '少而精', '名刀司命！', '花到上头++', '魔王冠冕', '深海倾灭', YAN_SEASONS_CARD, LATERANO_TWINS_CARD, '幸运儿！', '定向寻访', '清仓大促销', '下雨了',
       '战争交响曲', '万象', '无我', '多国外交政策'],
   };
-  assert.equal(HEX_CATALOG.length, 90);
-  assert.equal(new Set(HEX_CATALOG.map(entry => entry.name)).size, 90);
+  assert.equal(HEX_CATALOG.length, 93);
+  assert.equal(new Set(HEX_CATALOG.map(entry => entry.name)).size, 93);
   for (const [rarity, names] of Object.entries(expected)) {
     assert.deepEqual(HEX_CATALOG.filter(entry => entry.rarity === rarity).map(entry => entry.name), names);
   }
@@ -81,7 +83,12 @@ test('每一项都有可显示的图标：盟约用原始图标，其余用专�
   const missing = [];
   const usesLogo = entry => !!entry.logo || !entry.bond; // 声明 logo 的盟约卡保留专属图标
   for (const entry of HEX_CATALOG) {
-    if (usesLogo(entry)) {
+    if (entry.name === YAN_SEASONS_CARD) {
+      const stages = Array.from({ length: 5 }, (_, rank) => yanSeasonsIcon(rank));
+      assert.equal(new Set(stages).size, 5);
+      assert.ok(stages.every(src => src.startsWith('data:image/svg+xml')));
+      assert.equal(hexIconSrc(entry.name, entry.rarity), stages[4]);
+    } else if (usesLogo(entry)) {
       if (!HEX_LOGOS[entry.name]) missing.push(`${entry.name}:logo`);
     } else {
       const file = HEX_BOND_ICON[entry.bond];
@@ -89,7 +96,16 @@ test('每一项都有可显示的图标：盟约用原始图标，其余用专�
     }
   }
   assert.deepEqual(missing, []);
-  assert.equal(HEX_CATALOG.filter(usesLogo).length, Object.keys(HEX_LOGOS).length);
+  assert.equal(HEX_CATALOG.filter(entry => entry.name !== YAN_SEASONS_CARD && usesLogo(entry)).length, Object.keys(HEX_LOGOS).length);
+});
+
+test('拉特兰双星使用四种独立点亮状态和分色神话选择框', () => {
+  const icons = Array.from({ length: 4 }, (_, mask) => lateranoTwinsIcon(mask));
+  assert.equal(new Set(icons).size, 4);
+  assert.ok(icons.every(src => src.startsWith('data:image/svg+xml')));
+  assert.equal(hexIconSrc(LATERANO_TWINS_CARD, '彩'), icons[3]);
+  assert.equal(hexPresentationClass(LATERANO_TWINS_CARD), ' hex-mythic hex-laterano-twins');
+  assert.equal(byName(LATERANO_TWINS_CARD).presentation, 'mythic');
 });
 
 test('深海神话展示与大型盟约的额外档位声明完整', () => {

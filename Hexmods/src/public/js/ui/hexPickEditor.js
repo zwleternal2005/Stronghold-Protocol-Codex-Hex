@@ -2,11 +2,10 @@
 // 布局全部用 rem，跟随根字号等比缩放；不按宽度切换列数或重排。
 import { useState } from '../../vendor/hooks.module.js';
 import { html } from './components.js';
-import { HEX_CATALOG } from '../../../shared/hexCatalog.js';
-import { HexIcon, HexPresentationBadge, hexIsMythic, hexPresentationClass, hexEffectText, HexBalanceWrap } from './hexIcon.js';
+import { HEX_BALANCE, HEX_CATALOG } from '../../../shared/hexCatalog.js';
+import { HexIcon, HexPresentationBadge, hexIsMythic, hexPresentationClass, hexEffectText } from './hexIcon.js';
+import { HexCardBrowser } from './hexCatalog.js';
 import { t } from '../../../shared/i18n.js';
-
-const GROUPS = [['银', 'SILVER'], ['金', 'GOLD'], ['彩', 'PRISMATIC']];
 
 /**
  * @param {object} props
@@ -45,36 +44,26 @@ export function PersonalHexPicker({ rounds = [], picks = {}, selectable = new Se
         : html`<span class="hexpick__hint">${t('先在上方勾选出现回合')}</span>`}
     </div>
     ${active != null ? html`<p class="hexpick__tip">${t('正在指定 R{n}：点卡片即可指定，再点一次取消。', { n: active })}</p>` : null}
-    <div class="hexpick__scroll">
-      ${GROUPS.map(([rarity, latin]) => {
-        const rows = HEX_CATALOG.filter(entry => entry.rarity === rarity);
-        if (!rows.length) return null;
-        return html`<section class="hexpick__group" key=${rarity}>
-          <h4 class="hexpick__title">${rarity}<small>${latin}</small></h4>
-          <div class="hexpick__grid">
-            ${rows.map(entry => {
-              const roundsFor = badgeOf(entry.name);
-              const usable = !selectable.size || selectable.has(entry.name);
-              return html`<button type="button" key=${entry.name}
-                class=${`hexpick__card hex-r-${rarity}${hexPresentationClass(entry.name)} ${roundsFor.length ? 'is-picked' : ''} ${usable ? '' : 'is-locked'}`}
-                disabled=${disabled || !usable}
-                aria-pressed=${roundsFor.length > 0}
-                title=${usable ? entry.effect : t('（暂不可自选）')}
-                onClick=${() => assign(entry.name)}>
-                <span class="hexpick__icon"><${HexIcon} name=${entry.name} rarity=${entry.rarity} /></span>
-                <span class="hexpick__body">
-                  ${roundsFor.length ? html`<span class="hexpick__badges">${roundsFor.map(r => html`<i key=${r}>R${r}</i>`)}</span>` : null}
-                  <b class="hexpick__name">${entry.name}</b>
-                  <${HexPresentationBadge} name=${entry.name} />
-                  <span class="hexpick__text"><${HexBalanceWrap} name=${entry.name}>${hexEffectText(entry.effect)}<//></span>
-                  ${entry.bond ? html`<small class="hexpick__bond">${entry.bond}</small>` : null}
-                </span>
-              </button>`;
-            })}
-          </div>
-        </section>`;
-      })}
-    </div>
+    <${HexCardBrowser} entries=${HEX_CATALOG} pageSize=${4} className="hexpick" renderCard=${entry => {
+      const roundsFor = badgeOf(entry.name);
+      const usable = !selectable.size || selectable.has(entry.name);
+      const balance = HEX_BALANCE[entry.name];
+      return html`<button type="button" key=${entry.name}
+        class=${`hexpick__card hex-r-${entry.rarity}${hexPresentationClass(entry.name)} ${roundsFor.length ? 'is-picked' : ''} ${usable ? '' : 'is-locked'}`}
+        disabled=${disabled || !usable}
+        aria-pressed=${roundsFor.length > 0}
+        title=${usable ? entry.effect : t('（暂不可自选）')}
+        onClick=${() => assign(entry.name)}>
+        <span class="hexpick__icon"><${HexIcon} name=${entry.name} rarity=${entry.rarity} /></span>
+        <span class="hexpick__body">
+          ${roundsFor.length ? html`<span class="hexpick__badges">${roundsFor.map(r => html`<i key=${r}>R${r}</i>`)}</span>` : null}
+          <b class="hexpick__name">${entry.name}</b>
+          <${HexPresentationBadge} name=${entry.name} />
+          <span class=${`hexpick__text${balance ? ` hex-browser__effect--${balance.kind}` : ''}`}>${hexEffectText(entry.effect)}</span>
+          ${entry.bond ? html`<small class="hexpick__bond">${entry.bond}</small>` : null}
+        </span>
+      </button>`;
+    }} />
     <div class="hexpick__foot">
       <span class="hexpick__count">${t('已指定 {n} / {m}', { n: list.filter(r => picks[r]).length, m: list.length })}</span>
       <button type="button" class="hexpick__reset" disabled=${disabled || !Object.keys(picks).length}

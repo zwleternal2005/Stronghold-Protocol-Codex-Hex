@@ -95,20 +95,48 @@ test('幸运刷新库存消耗时不花资金、不扣免费刷新次数', () =>
   match.dispose();
 });
 
-test('幸运儿：每个休整阶段的前两次刷新必定幸运，第三次回到普通', () => {
+test('幸运儿：每个休整阶段的前三次刷新必定幸运，第四次恢复普通', () => {
   const { match, ps } = fixture();
   give(match, ps, '幸运儿！');
-  assert.deepEqual(luckyRefreshStatus(ps, 1), { charges: 0, forced: 2 });
-  ps.refresh();
-  assert.ok(LUCKY_KINDS.has(ps.shop.luckyKind), '第一次');
-  assert.equal(luckyRefreshStatus(ps, 1).forced, 1);
-  ps.refresh();
-  assert.ok(LUCKY_KINDS.has(ps.shop.luckyKind), '第二次');
-  assert.equal(luckyRefreshStatus(ps, 1).forced, 0);
-  ps.refresh();
-  assert.equal(ps.shop.luckyKind, null, '第三次普通');
-  // 花钱的刷新照常结算：三次刷新各花 1 资金；幸运儿！选到时另给 4 资金（2026-11-25）
-  assert.equal(ps.funds, 51);
+  assert.deepEqual(luckyRefreshStatus(ps, 1), { charges: 0, forced: 3 });
+  for (const remaining of [2, 1, 0]) {
+    assert.equal(ps.refresh().ok, true);
+    assert.ok(LUCKY_KINDS.has(ps.shop.luckyKind));
+    assert.equal(luckyRefreshStatus(ps, 1).forced, remaining);
+  }
+  assert.equal(ps.refresh().ok, true);
+  assert.equal(ps.shop.luckyKind, null);
+  assert.equal(ps.funds, 50, '选卡给 4 资金，四次刷新各花 1');
+  match.round = 2;
+  ps.startRound(2);
+  assert.equal(luckyRefreshStatus(ps, 2).forced, 3);
+  match.dispose();
+});
+
+test('名刀司命触发后的次轮补发 12 资金和两次免费幸运刷新，只发一次', () => {
+  const { match, ps } = fixture();
+  const selected = card('名刀司命！');
+  const offer = { round: 1, options: new Map([[ps.playerId, [selected]]]) };
+  assert.equal(match.applyHex(ps, offer, 0), true);
+  ps.lp = 1;
+  match.lastResults.set(ps.playerId, { leaked: [{ counted: true }], perfect: false });
+  match.settle(null, null);
+  assert.equal(ps.lp, 1);
+  assert.equal(ps.hexEffectState.lastStand.used, true);
+  advanceHexEffects(match, ps, 'prepStart');
+  assert.equal(ps.shop.lucky, 0);
+  match.round = 2;
+  match.enterPrep();
+  advanceHexEffects(match, ps, 'prepStart');
+  assert.equal(ps.shop.lucky, 2);
+  assert.equal(ps.shop.freeRefreshes, 0);
+  assert.equal(ps.funds, 62);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(ps.refresh().ok, true);
+    assert.ok(LUCKY_KINDS.has(ps.shop.luckyKind));
+  }
+  assert.equal(ps.shop.lucky, 0);
+  assert.equal(ps.funds, 62);
   match.dispose();
 });
 

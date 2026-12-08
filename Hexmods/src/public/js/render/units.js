@@ -697,7 +697,7 @@ export class UnitView {
     this.mirrorX = this.isEnemy && !!(def && def.mirrorX);
     this.isToken = info.kind === 'token';
     this.golden = !!info.golden;
-    this.tier = clamp(Number(info.tier) || 1, 1, 6);
+    this.tier = clamp(Number(info.tier) || 1, 1, 7);
     this.x = Number(info.x) || 0; this.y = Number(info.y) || 0; this.z = 0;
     this.zTarget = null;          // battle: standing height the feet ease towards (tile top under the unit; 0 for enemies)
     this.slide = null;            // a push / pull slide (slideTo): held, then easing into the sim's position (update)
@@ -824,7 +824,7 @@ export class UnitView {
   _frameColor() {
     if (this.isEnemy) return this.isBoss ? ENEMY_FRAME.boss : this.tier >= 2 ? ENEMY_FRAME.elite : ENEMY_FRAME.normal;
     if (ICE_TOKENS.has(this.info.defId)) return ICE_FRAME;
-    if (this.golden) return 0xffc600;
+    if (this.golden && this.tier !== 7) return 0xffc600;
     return TIER_COLORS[this.tier] || TIER_COLORS[1];
   }
 

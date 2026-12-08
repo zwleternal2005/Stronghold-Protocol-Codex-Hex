@@ -39,6 +39,8 @@
 .uthumb--xs .uthumb__tier { --tier-h: max(.18rem, 12px); left: -.03rem; top: -.03rem; }
 .uthumb.is-golden .uthumb__art { border-color: var(--gold); box-shadow: inset 0 0 calc(var(--ut) * .18) rgba(255, 198, 0, .45); }
 .uthumb.is-golden::after { content: ''; position: absolute; inset: -2px; border: 1px solid rgba(255, 198, 0, .7); pointer-events: none; clip-path: inherit; }
+.uthumb.uthumb--t7 .uthumb__art { border-color: var(--tier-7-gold); background: var(--tier-7-purple); }
+.uthumb.uthumb--t7::after { content: ''; position: absolute; inset: -2px; border: 1px solid var(--tier-7); pointer-events: none; }
 .uthumb.is-dim .uthumb__art img { filter: grayscale(.85) brightness(.55); }
 .uthumb__tag { position: absolute; right: 0; bottom: 0; font-size: calc(var(--ut) * .17); line-height: 1.2; padding: 0 .03rem; background: #a9c3d8; color: #0b1520; font-weight: 700; }
 /* 0.2.0 补位: the small 「替补」 mark of a stand-in's thumbnail (the result lineup, bond popup members — screens/result.js,
@@ -103,6 +105,7 @@
 .dhead__art { position: relative; width: 1.3rem; height: 1.9rem; flex: none; overflow: hidden; background: linear-gradient(180deg, #1c2421, #0e1210); border: 1px solid var(--line-2); }
 .dhead__art img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
 .dhead__art.is-golden { border-color: var(--gold); box-shadow: 0 0 .16rem rgba(255, 198, 0, .35); }
+.dhead__art.dhead__art--t7 { background: var(--tier-7-purple); border-color: var(--tier-7-gold); box-shadow: 0 0 0 1px var(--tier-7); }
 .dhead__art .uthumb { margin: .4rem auto; display: block; }
 .dhead__icon { width: 1.1rem; height: 1.1rem; flex: none; display: grid; place-items: center; background: radial-gradient(circle, #26302c, #111513); border: 1px solid var(--line-2); }
 .dhead__icon img { width: 88%; height: 88%; object-fit: contain; }
@@ -885,7 +888,28 @@
 .hexd-giftlog__empty { font-size: .11rem; color: #7a6f8d; }
 /* 全部尺寸用 rem，跟随根字号等比缩放：不按宽度切换列数或重排（DESIGN: 小屏只缩放）。 */
 
-/* 图鉴：按品质分组的图标网格（不含说明段落）。 */
+/* 图鉴和个人自选的筛选及分页。 */
+.hex-browser__filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .08rem; margin-top: .1rem; }
+.hex-browser__rarities, .hex-browser__pages { display: flex; align-items: center; gap: .06rem; }
+.hex-browser__pages { justify-content: center; margin-top: .12rem; }
+.hex-browser button:not(.hexpick__card), .hex-browser input {
+  min-height: .32rem; padding: .03rem .09rem; border: .01rem solid #a9bcba;
+  background: #fff; color: #22302f; font: inherit; font-size: .135rem;
+}
+.hex-browser button:not(.hexpick__card) { cursor: pointer; }
+.hex-browser button:not(.hexpick__card):disabled { opacity: .4; cursor: default; }
+.hex-browser button:not(.hexpick__card):hover:not(:disabled), .hex-browser button[aria-pressed="true"]:not(.hexpick__card) {
+  background: #e1efe9; border-color: #2f6b58;
+}
+.hex-browser button.hex-r-金 { color: #81581a; }
+.hex-browser button.hex-r-彩 { color: #6d4fa3; }
+.hex-browser button.hex-r-神话 { color: #25624e; }
+.hex-browser input { width: 2.05rem; max-width: 100%; }
+.hex-browser__pages output, .hex-browser__empty { font-size: .135rem; color: #405b55; }
+.hex-browser__pages output { min-width: .78rem; text-align: center; font-variant-numeric: tabular-nums; }
+.hex-browser__empty { margin: .16rem 0; text-align: center; }
+
+/* 图鉴：按品质分组的图标网格。 */
 .hex-catalog { --bk-c: #6d8585; width: min(94vw, 11.6rem); max-height: 88vh; overflow: auto; background: #eef2f1; color: #22302f; padding: .2rem .22rem .24rem; }
 .hex-catalog .modal__body { color: #22302f; }
 .hex-catalog__head { display: flex; align-items: center; justify-content: space-between; gap: .2rem; }
@@ -895,7 +919,7 @@
 .hex-catalog__title { display: flex; align-items: center; gap: .1rem; margin: 0 0 .1rem; font-size: .17rem; letter-spacing: .12em; }
 .hex-catalog__title small { font-size: .105rem; letter-spacing: .2em; opacity: .5; }
 .hex-catalog__title span { margin-left: auto; font-size: .13rem; opacity: .45; }
-.hex-catalog__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr)); gap: .1rem; }
+.hex-catalog__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .1rem; }
 .hex-catalog__card { display: flex; align-items: flex-start; gap: .1rem; min-width: 0; padding: .1rem; background: #f8faf9; border: 1px solid #cbd6d3; }
 .hex-catalog__icon { display: grid; place-items: center; flex: none; width: .62rem; height: .62rem; border-radius: 50%; border: 1px solid #b9c6c3; background: radial-gradient(circle at 50% 42%, #ffffff, #e6edeb 78%); }
 .hex-catalog__icon .hexicon { width: .42rem; height: .42rem; object-fit: contain; }
@@ -904,6 +928,10 @@
 .hex-catalog__body { min-width: 0; }
 .hex-catalog__name { display: block; font-size: .175rem; line-height: 1.35; }
 .hex-catalog__text { margin: .04rem 0 0; font-size: .15rem; line-height: 1.58; color: #3d4f4d; overflow-wrap: anywhere; }
+.hex-browser .hex-browser__effect--buff { color: #c0392b; }
+.hex-browser .hex-browser__effect--nerf { color: #1f8a5b; }
+.hex-browser .hex-mythic .hex-browser__effect--buff { color: #ff9e91; }
+.hex-browser .hex-mythic .hex-browser__effect--nerf { color: #7fe2a8; }
 .hex-catalog__bond { display: inline-block; margin-top: .05rem; padding: 0 .05rem; font-size: .11rem; color: #4a6b66; border: 1px solid #b9c6c3; }
 
 /* 个人自选：与图鉴同一套卡片，按回合贴角标。全部 rem，随根字号等比缩放。 */
@@ -921,11 +949,11 @@
 .hexpick__clear:hover { color: #b4543a; }
 .hexpick__hint { font-size: .13rem; color: #6d807d; }
 .hexpick__tip { margin: .08rem 0 .04rem; font-size: .125rem; color: #6d807d; }
-.hexpick__scroll { max-height: 4.6rem; overflow: auto; margin-top: .06rem; padding-right: .04rem; }
 .hexpick__group { margin-top: .08rem; }
 .hexpick__title { display: flex; align-items: center; gap: .08rem; margin: .04rem 0 .06rem; font-size: .15rem; letter-spacing: .12em; color: #3d4f4d; }
 .hexpick__title small { font-size: .1rem; letter-spacing: .18em; color: #8b9c98; font-weight: 400; }
-.hexpick__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.5rem, 1fr)); gap: .08rem; }
+.hexpick__title span { margin-left: auto; font-size: .115rem; color: #6d807d; }
+.hexpick__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .08rem; }
 .hexpick__card { position: relative; display: flex; align-items: flex-start; gap: .08rem; width: 100%; padding: .09rem; border: 1px solid #cbd6d3; background: #fff; font: inherit; color: inherit; text-align: left; cursor: pointer; transition: border-color .16s, box-shadow .16s, transform .16s; }
 .hexpick__card:hover:not(:disabled) { border-color: #2f6b58; transform: translateY(-.01rem); }
 .hexpick__card.is-picked { border-color: #2f6b58; background: #f1f8f5; box-shadow: inset 0 0 0 1px rgba(47, 107, 88, .3); }
@@ -935,6 +963,11 @@
 .hexpick__icon { display: grid; place-items: center; flex: none; width: .5rem; height: .5rem; border-radius: 50%; border: 1px solid var(--hexrc, #6f7d86); background: radial-gradient(circle at 50% 42%, #fff, #e8eeec 78%); }
 .hexpick__icon .hexicon { width: .34rem; height: .34rem; object-fit: contain; }
 .hexpick__icon .hexicon--bond { filter: brightness(.45) contrast(1.28) saturate(.65); }
+.hex-r-金 .hex-catalog__icon, .hex-r-金 .hexpick__icon { border-color: #b99756; background: radial-gradient(circle at 50% 42%, #fff, #f3ebd8 78%); }
+.hex-r-金 .hex-catalog__icon .hexicon--bond, .hex-r-金 .hexpick__icon .hexicon--bond {
+  filter: brightness(0) saturate(100%) invert(48%) sepia(56%) saturate(609%) hue-rotate(359deg) brightness(96%) contrast(91%);
+}
+.hex-r-金 .hexicon--letter { color: var(--hexrc); }
 .hexpick__body { min-width: 0; display: flex; flex-direction: column; gap: .02rem; }
 .hexpick__name { font-size: .16rem; line-height: 1.35; }
 .hexpick__text { font-size: .135rem; line-height: 1.55; color: #3d4f4d; overflow-wrap: anywhere; }
@@ -1090,6 +1123,149 @@
 .hexd-card--mythic.is-armed .hexd-card__sigil { opacity: .55; }
 .hexd-card--mythic .hexd-card__confirm { padding: .03rem .08rem; border: .01rem solid var(--hex-mythic-line); background: var(--hex-mythic-deep); }
 
+:is(.hexd-card, .hex-catalog__card).hex-yan-seasons {
+  --hex-mythic-ivory: #ecdfc7;
+  --hex-mythic-jade: #d2efff;
+  --hex-mythic-line: #b8ab8e;
+  --hex-mythic-glow: rgba(130, 188, 154, .3);
+  --hex-mythic-surface: #222724;
+  --hex-seasons-band: linear-gradient(90deg, #88eca6 0 25%, #ff7459 25% 50%, #dfa16f 50% 75%, #d2efff 75%);
+}
+.hexd-card.hex-yan-seasons::before { background: var(--hex-seasons-band); }
+.hexd-card.hex-yan-seasons .hexd-card__sweep {
+  background: linear-gradient(110deg, transparent 20%, #88eca633 35%, #ff745944 43%, #dfa16f44 51%, #d2efff55 60%, transparent 75%);
+}
+.hexd-card.hex-yan-seasons.is-armed {
+  background: linear-gradient(#151b1b, #07171c) padding-box,
+    conic-gradient(from -90deg, #88eca6, #ff7459, #d2efff, #dfa16f, #88eca6) border-box;
+  border-color: transparent;
+}
+
+/* 深海倾灭：两股暗潮从卡边合拢，冷光集中在原徽记周围。 */
+:is(.hexd-card, .hex-catalog__card).hex-deep-sea {
+  --hex-mythic-ivory: #e5faff;
+  --hex-mythic-jade: #79f0e0;
+  --hex-mythic-line: #327c9a;
+  --hex-mythic-glow: #218caf52;
+  --hex-mythic-surface: #102d46;
+  --hex-mythic-deep: #030b16;
+  --hex-mythic-text: #d0e4ed;
+  --hex-abyss-band: linear-gradient(90deg, #25416c 0%, #42abc0 31%, #79f0e0 49%, #255174 53%, #397da1 78%, #25416c);
+  --hex-abyss-tendril: url('/assets/local/fx/tex/mizuki_08-387e1dc7.webp');
+}
+.hexd-card.hex-deep-sea {
+  background:
+    radial-gradient(ellipse at 50% .84rem, #18465b 0%, #102b44 22%, transparent 61%),
+    linear-gradient(154deg, #0c1b33, var(--hex-mythic-deep) 62%, #092439);
+}
+.hexd-card.hex-deep-sea::before { background: var(--hex-abyss-band); }
+.hexd-card.hex-deep-sea .hexd-card__abyss {
+  background:
+    linear-gradient(90deg, #8edaf6a6, #327c9a21) .06rem .06rem / .3rem .01rem,
+    linear-gradient(270deg, #8edaf6a6, #327c9a21) calc(100% - .06rem) .06rem / .3rem .01rem,
+    linear-gradient(0deg, #8edaf6a6, #327c9a21) .06rem calc(100% - .06rem) / .01rem .3rem,
+    linear-gradient(0deg, #8edaf6a6, #327c9a21) calc(100% - .06rem) calc(100% - .06rem) / .01rem .3rem;
+  background-repeat: no-repeat;
+}
+.hexd-card.hex-deep-sea .hexd-card__sigil {
+  inset: .28rem 0 auto;
+  width: auto;
+  height: 1.32rem;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  opacity: 1;
+  animation: none;
+  background:
+    radial-gradient(circle at 12% 44%, #7beaddb8 0 .011rem, transparent .021rem),
+    radial-gradient(circle at 23% 27%, #66cfe08c 0 .008rem, transparent .018rem),
+    radial-gradient(circle at 30% 72%, #6cc2dfb3 0 .013rem, transparent .024rem),
+    radial-gradient(circle at 38% 12%, #9ce0eba3 0 .009rem, transparent .019rem),
+    radial-gradient(circle at 64% 83%, #8beedaa8 0 .008rem, transparent .018rem),
+    radial-gradient(circle at 75% 11%, #9fead099 0 .012rem, transparent .023rem),
+    radial-gradient(circle at 81% 59%, #60acdc95 0 .009rem, transparent .02rem),
+    radial-gradient(circle at 92% 25%, #71d9c68c 0 .012rem, transparent .024rem);
+}
+.hexd-card.hex-deep-sea .hexd-card__sigil::before,
+.hexd-card.hex-deep-sea .hexd-card__sigil::after {
+  inset: auto;
+  width: 54%;
+  height: .46rem;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(180deg, #28718c, #040b19 60%);
+  mask: var(--hex-abyss-tendril) center / 100% 100% no-repeat;
+}
+.hexd-card.hex-deep-sea .hexd-card__sigil::before { left: -7%; top: .14rem; --hex-abyss-turn: rotate(22deg); --hex-abyss-drift: .06rem; }
+.hexd-card.hex-deep-sea .hexd-card__sigil::after { right: -7%; top: .55rem; --hex-abyss-turn: rotate(22deg) scaleX(-1); --hex-abyss-drift: -.06rem; }
+.hexd-card.hex-deep-sea .hexd-card__sigil::before,
+.hexd-card.hex-deep-sea .hexd-card__sigil::after { transform: var(--hex-abyss-turn); }
+.hexd-card.hex-deep-sea .hexd-card__sweep { display: none; }
+.hexd-card.hex-deep-sea .hexd-card__icon {
+  background: radial-gradient(circle at 50% 44%, #091623 52%, #155071 87%, #238ca4);
+  box-shadow: 0 0 .04rem #77f7e3, 0 0 .24rem #2bb8d485, 0 0 0 .035rem #070f1c;
+}
+.hexd-card.hex-deep-sea .hexd-card__re:hover:not(:disabled) {
+  color: var(--hex-mythic-jade); border-color: var(--hex-mythic-jade); background: var(--hex-mythic-surface);
+}
+.hexd-card.hex-deep-sea.is-armed .hexd-card__icon {
+  border-color: var(--hex-mythic-jade);
+  box-shadow: 0 0 .06rem #77f7e3, 0 0 .3rem #2bb8d4b8, 0 0 0 .035rem #070f1c;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hexd-card.hex-deep-sea.is-armed .hexd-card__sigil::before,
+  .hexd-card.hex-deep-sea.is-armed .hexd-card__sigil::after { animation: hexd-abyss-close .38s ease-out both; }
+}
+@keyframes hexd-abyss-close {
+  to { transform: translateX(var(--hex-abyss-drift)) var(--hex-abyss-turn); }
+}
+
+.hex-laterano-twins {
+  --hex-laterano-pink: #f4abad;
+  --hex-laterano-red: #e31c1c;
+  --hex-mythic-ivory: #ffe5e6;
+  --hex-mythic-jade: #ffc1c4;
+  --hex-mythic-line: #aa626b;
+  --hex-mythic-glow: rgba(224, 49, 69, .26);
+  --hex-mythic-surface: #381c26;
+  --hex-mythic-deep: #180d14;
+  --hex-mythic-text: #f2d9dc;
+}
+.hexd-card.hex-laterano-twins {
+  --hex-laterano-edge: 56%;
+  --hex-laterano-bloom: 19%;
+  border-color: transparent;
+  background:
+    radial-gradient(ellipse at 0 0, color-mix(in srgb, var(--hex-laterano-pink) var(--hex-laterano-bloom), transparent), transparent 68%) padding-box,
+    radial-gradient(ellipse at 100% 0, color-mix(in srgb, var(--hex-laterano-red) var(--hex-laterano-bloom), transparent), transparent 68%) padding-box,
+    linear-gradient(var(--hex-mythic-deep), var(--hex-mythic-deep)) padding-box,
+    linear-gradient(90deg,
+      color-mix(in srgb, var(--hex-laterano-pink) var(--hex-laterano-edge), var(--hex-mythic-deep)),
+      color-mix(in srgb, var(--hex-laterano-red) var(--hex-laterano-edge), var(--hex-mythic-deep))) border-box;
+}
+.hexd-card.hex-laterano-twins::before {
+  background: linear-gradient(90deg, var(--hex-laterano-pink) 0 49%, var(--hex-laterano-red) 51% 100%);
+}
+.hexd-card.hex-laterano-twins .hexd-card__sweep {
+  background: linear-gradient(110deg, transparent 43%,
+    color-mix(in srgb, var(--hex-laterano-pink) 30%, transparent) 48%,
+    color-mix(in srgb, var(--hex-laterano-red) 34%, transparent) 52%, transparent 57%);
+}
+.hexd-card.hex-laterano-twins.is-pickable:hover,
+.hexd-card.hex-laterano-twins:focus-within {
+  --hex-laterano-edge: 84%;
+  --hex-laterano-bloom: 30%;
+  border-color: transparent;
+}
+.hexd-card.hex-laterano-twins.is-armed {
+  --hex-laterano-edge: 100%;
+  --hex-laterano-bloom: 40%;
+  border-color: transparent;
+}
+.hexd-card.hex-laterano-twins .hexd-card__re:hover:not(:disabled) {
+  color: var(--hex-mythic-jade); border-color: var(--hex-mythic-line); background: var(--hex-mythic-surface);
+}
+
 /* 图鉴、自选和已选沿用品质分组，用徽标与双层边框标记神话。 */
 .hex-catalog__card.hex-mythic, .hexpick__card.hex-mythic, .hexrow.hex-mythic, .hexpick__round.hex-mythic {
   background: radial-gradient(ellipse at 0 0, var(--hex-mythic-glow), transparent 70%), var(--hex-mythic-deep);
@@ -1100,6 +1276,42 @@
 .hex-catalog__text, .hexpick__text { white-space: pre-line; }
 .hex-catalog__card.hex-mythic .hex-catalog__bond, .hexpick__card.hex-mythic .hexpick__bond { color: var(--hex-mythic-jade); border-color: var(--hex-mythic-line); }
 .hex-catalog__card.hex-mythic .hex-catalog__icon, .hexpick__card.hex-mythic .hexpick__icon { border-color: var(--hex-mythic-line); background: var(--hex-mythic-surface); }
+/* 保留图鉴的横向卡片尺寸，用选择框的同款边线和徽记底纹。 */
+.hex-catalog__card:is(.hex-yan-seasons, .hex-deep-sea) { position: relative; }
+.hex-catalog__card:is(.hex-yan-seasons, .hex-deep-sea)::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: .035rem;
+  z-index: 1;
+  pointer-events: none;
+}
+.hex-catalog__card.hex-yan-seasons::before { background: var(--hex-seasons-band); }
+.hex-catalog__card.hex-deep-sea::before { background: var(--hex-abyss-band); }
+.hex-catalog__card.hex-yan-seasons {
+  background: radial-gradient(ellipse at 12% 0%, #23372e, transparent 65%),
+    linear-gradient(155deg, #28211e, var(--hex-mythic-deep) 65%);
+}
+.hex-catalog__card.hex-deep-sea {
+  background: radial-gradient(circle at 12% 22%, #174960, transparent 40%),
+    linear-gradient(154deg, #10223a, var(--hex-mythic-deep) 65%, #092439);
+}
+.hex-catalog__card.hex-deep-sea .hex-catalog__icon {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(circle at 50% 44%, #091623 52%, #155071 87%, #238ca4);
+  box-shadow: 0 0 .11rem #2bb8d485;
+}
+.hex-catalog__card.hex-deep-sea .hex-catalog__icon::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 32% -18% 32% -40%;
+  pointer-events: none;
+  transform: rotate(26deg);
+  background: linear-gradient(180deg, #3e98a8, #071421 65%);
+  mask: var(--hex-abyss-tendril) center / 100% 100% no-repeat;
+}
 .hex-catalog__card.hex-mythic .hexicon--bond, .hexpick__card.hex-mythic .hexicon--bond { filter: drop-shadow(0 0 .06rem var(--hex-mythic-glow)); }
 .hexpick__card.hex-mythic:hover:not(:disabled), .hexpick__card.hex-mythic.is-picked { border-color: var(--hex-mythic-jade); box-shadow: inset 0 0 0 .02rem var(--hex-mythic-line), 0 0 .12rem var(--hex-mythic-glow); }
 .hexpick__card.hex-mythic:focus-visible, .hexpick__round.hex-mythic:focus-within, .hexchip.hex-mythic:focus-visible { outline: .02rem solid var(--hex-mythic-jade); outline-offset: .02rem; }
@@ -1144,38 +1356,17 @@
   .hexd-card.hexd-card--wuxiang.is-pickable:hover, .hexd-card.hexd-card--wuwo.is-pickable:hover { transform: none; }
 }
 
-/* ── 海克斯强度调整标注（2026-11-25 v0.1.7 热更新）────────────────────────────
-   强化（buff）红字、削弱（nerf）绿字；悬浮显示调整前文案并划掉。
-   下次强度调整版本时删除 shared/hexCatalog.js 的 HEX_BALANCE 条目即可，样式留着无副作用。 */
-.hex-balance { position: relative; cursor: help; }
+/* 图鉴的平衡调整图例。 */
 .hex-balance--buff { color: #c0392b; }
 .hex-balance--nerf { color: #1f8a5b; }
-.hex-balance__old {
-  display: none;
-  position: absolute;
-  left: 0;
-  bottom: 100%;
-  margin-bottom: .06rem;
-  width: max-content;
-  max-width: 4.4rem;
-  padding: .08rem .1rem;
-  background: #fffdf7;
-  color: #6b3b2a;
-  border: 1px solid #cbd6d3;
-  border-radius: .06rem;
-  box-shadow: 0 .08rem .2rem rgba(0, 0, 0, .14);
-  font-size: .13rem;
-  line-height: 1.5;
-  white-space: normal;
-  z-index: 40;
-}
-.hex-balance:hover .hex-balance__old,
-.hex-balance:focus-within .hex-balance__old { display: block; }
-.hex-balance__old s { text-decoration: line-through; opacity: .9; }
 
 .square-op-thumb__tier {
   position: absolute; left: -.04rem; bottom: -.04rem; width: 30%; height: auto;
   object-fit: contain; pointer-events: none;
+}
+.square-op-thumb__tier--seven {
+  --tier-h: .16rem;
+  width: var(--tier-h); height: var(--tier-h);
 }
 
 .square-op-thumb {

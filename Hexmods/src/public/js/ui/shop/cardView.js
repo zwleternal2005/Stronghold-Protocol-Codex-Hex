@@ -14,6 +14,32 @@ const FRAME_FILE = {
 
 const TIER_FILE = (tier) => `sprites/chess_level_icon_${tier}.webp`;
 
+const cardTexture = (art) => `data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="155" height="187" viewBox="0 0 155 187" preserveAspectRatio="none">${art}</svg>`,
+)}`;
+const TIER_SEVEN_BACK = cardTexture(`
+  <defs><radialGradient id="purple" cx="82%" cy="25%" r="85%">
+    <stop stop-color="#543477"/><stop offset=".58" stop-color="#2b1d3d"/><stop offset="1" stop-color="#130e1d"/>
+  </radialGradient></defs>
+  <rect width="155" height="187" fill="url(#purple)"/>
+`);
+const TIER_SEVEN_FRONT = cardTexture(`
+  <rect x="1" y="1" width="153" height="185" fill="none" stroke="#e5b65d" stroke-width="2"/>
+  <path d="M0 1h155" stroke="#ffe3a2" stroke-width="2"/>
+  <rect x="4.5" y="4.5" width="146" height="178" fill="none" stroke="#a477dc"/>
+  <rect x="7.5" y="7.5" width="30" height="18" fill="#201329" stroke="#e5b65d"/>
+  <path d="m12 11 3.5 11h2.2l3.5-11h-2.4l-2.2 7.8-2.2-7.8Zm11 0h5v1.8h-1.4v7.4H28V22h-5v-1.8h1.4v-7.4H23Zm7 0h5v1.8h-1.4v7.4H35V22h-5v-1.8h1.4v-7.4H30Z" fill="#ffdf91"/>
+`);
+
+function cardLayer(name, image, children = []) {
+  return {
+    name,
+    rect: { anchors: { min: [0, 0], max: [1, 1] }, sizeDelta: [0, 0] },
+    image: { type: 'simple', ...image },
+    children,
+  };
+}
+
 const clone = cloneNode;
 
 /** Re-path a cloned card sub-prefab subtree (same rule as ctrl.js:12-17). */
@@ -101,6 +127,7 @@ export class AutoChessBattleShopCardView {
   }
 
   levelStyle(tier) {
+    if (tier === 7) return {};
     const levels = this.doc.driver.levels || [];
     return levels.find((l) => (l.tiers || []).includes(tier)) || levels[0] || {};
   }
@@ -149,6 +176,7 @@ export class AutoChessBattleShopCardView {
   }
 
   buildTree() {
+    if (this.state.tier !== 7) this.restoreTierSeven?.();
     const tree = this.root;
     const level = this.levelStyle(this.state.tier);
     const sub = (name) => (name && this.doc.sub && this.doc.sub[name] ? clone(this.doc.sub[name].root) : null);
@@ -205,8 +233,30 @@ export class AutoChessBattleShopCardView {
     return tree;
   }
 
+  applyTierSevenStyle(tree) {
+    if (this.restoreTierSeven) return;
+    const face = findNode(tree, 'btn_card');
+    if (!face) return;
+    const children = face.children || [];
+    const content = children.filter((node) => !['bkg', 'group_frame', 'root_tier'].includes(node.name));
+    const back = cardLayer('tier_seven_back', { color: '#2b1d3d' }, [
+      cardLayer('tier_seven_gradient', { file: TIER_SEVEN_BACK, color: '#FFFFFF' }),
+    ]);
+    const front = cardLayer('tier_seven_frame_vii', { file: TIER_SEVEN_FRONT, color: '#FFFFFF' });
+    // Keep the interactive hotspot and the confirm strip in their prefab locations.
+    face.children = [repathCardNode(back, face.path), ...content, repathCardNode(front, face.path)];
+    this.restoreTierSeven = () => {
+      face.children = children;
+      this.restoreTierSeven = null;
+    };
+  }
+
   applyChessLevelStyle(tree) {
     const state = this.state;
+    if (state.tier === 7) {
+      this.applyTierSevenStyle(tree);
+      return;
+    }
     const level = this.levelStyle(state.tier);
     const urlOf = this.model && this.model.urlOf;
     const tierImg = findNode(tree, 'img_chess_level');

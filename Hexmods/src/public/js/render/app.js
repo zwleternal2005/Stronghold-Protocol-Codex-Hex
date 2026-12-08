@@ -891,7 +891,7 @@ export async function createFieldView(host, options = {}) {
     return {
       kind: 'op', side: 'ally', defId: piece.id,
       spine: rec?.assets?.spine || rec?.charId || null, avatar: rec?.assets?.avatar || rec?.charId || null,
-      tier: chess?.tier || piece.tier || 1, golden: !!(piece.golden || chess?.isGolden), dir,
+      tier: piece.tier || chess?.tier || 1, golden: !!(piece.golden || chess?.isGolden), dir,
       // 皮肤 (docs/SKINS.md): the appearance this player chose for the piece's operator. It rides on the piece itself
       // (server/match/player/views.js pieceView) — the prep board, the hand and the 临时整备区 used to ignore it and draw
       // the default model until the first battle (the snapshot's UnitInfo.skin), while a teammate scouting the same
@@ -986,7 +986,7 @@ export async function createFieldView(host, options = {}) {
       // test/ui/standin-ui.test.js (a 补位 test this change does not belong to).
       const sig = `${info.kind}|${info.defId}|${info.golden ? 1 : 0}|${info.spine || ''}` + (info.skin ? `|${info.skin}` : '');
       let v = views.get(key);
-      if (v && v._sig !== sig) { dropView(key); v = null; }
+      if (v && (v._sig !== sig || (info.kind === 'op' && v.info.tier !== info.tier))) { dropView(key); v = null; }
       const w = slotWorld(e);
       if (!w) continue;
       if (!v) {
@@ -1121,7 +1121,7 @@ export async function createFieldView(host, options = {}) {
       // signature is not pinned by a test, so the skin sits inside the template.
       info.skin = shownSkin(info);
       keep.add(info.id);
-      const sig = `${info.defId}|${info.golden ? 1 : 0}|${info.spine || ''}|${info.skin || ''}|${info.x},${info.y}|${info.dir || ''}|${(info.items || []).join(',')}`;
+      const sig = `${info.defId}|${info.golden ? 1 : 0}|${info.spine || ''}|${info.skin || ''}|${info.x},${info.y}|${info.dir || ''}|${(info.items || []).join(',')}|${info.tier}`;
       let v = views.get(info.id);
       if (v && v._sig !== sig) { dropView(info.id); v = null; }
       if (v) { v.info.itemProgress = info.itemProgress; v.setItemProgress?.(info.itemProgress); continue; }
@@ -1714,7 +1714,7 @@ export async function createFieldView(host, options = {}) {
     info.sourceSkin = u.sourceSkin === undefined ? info.skin : u.sourceSkin;
     const skin = shownSkin(info);
     const prev = infos.get(info.id);
-    if (prev && prev.skin !== skin) dropView(info.id);
+    if (prev && (prev.skin !== skin || prev.tier !== info.tier)) dropView(info.id);
     info.skin = skin;
     infos.set(info.id, info);
     return info;

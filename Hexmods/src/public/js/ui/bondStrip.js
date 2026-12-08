@@ -40,6 +40,25 @@ import { bondEffectRecord } from './bondEffect.js';
 import { bondHexEffects } from './gameLogic/bonds.js';
 import { data } from '../data.js';
 import { t, tParts, tName } from '../../../shared/i18n.js';
+import { YAN_SEASONS_BOND, YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_BOND } from '../../../shared/diy.js';
+import { yanSeasonsIcon, lateranoTwinsIcon } from './hexIcon.js';
+import {
+  YAN_SEASONS_SPRING_MULTIPLIER,
+  LATERANO_TWINS_BULLETS_PER_LAYER, LATERANO_TWINS_ATK_PER_LAYER, LATERANO_TWINS_ASPD_PER_LAYER,
+  LATERANO_TWINS_AMMO_PER_LAYER, LATERANO_TWINS_PIERCE_PER_BULLET, LATERANO_TWINS_TRUE_PER_BULLET,
+} from '../../../shared/hexCatalog.js';
+
+const SEASON_EFFECTS = [
+  ['初春', `休整结束时，每名上阵炎干员为炎提供激活档数 × ${YAN_SEASONS_SPRING_MULTIPLIER} 层。`],
+  ['仲夏', '炎干员直接攻击或技能命中时，额外造成当前攻击力 10% 的真实伤害，四时干员为 25%。'],
+  ['季秋', '炎干员的伤害视为弱点伤害，并获得 5% 全能穿透。'],
+  ['暮冬', '同时上阵 9 名不同的炎干员时，敌人的各类元素损伤独立累计及爆发。'],
+];
+
+const TWINS_EFFECTS = [
+  `你的干员每实耗 ${LATERANO_TWINS_BULLETS_PER_LAYER} 发弹药，获得 1 层拉特兰双星。未满一层的弹药跨回合累计。每层使在场的拉特兰双星成员获得 +${LATERANO_TWINS_ATK_PER_LAYER * 100}% 攻击力、+${LATERANO_TWINS_ASPD_PER_LAYER} 点攻速和 +${LATERANO_TWINS_AMMO_PER_LAYER * 100}% 开技弹量。`,
+  `蕾缪安每实耗 1 发弹药，新约能天使获得 +${LATERANO_TWINS_PIERCE_PER_BULLET * 100}% 全能穿透。新约能天使每实耗 1 发弹药，蕾缪安额外造成相当于每次实际伤害 ${LATERANO_TWINS_TRUE_PER_BULLET * 100}% 的真实伤害。双方加成在每场战斗重新累计。`,
+];
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -198,8 +217,13 @@ export function bondDisplay(bondId, entry) {
   const tier = !effectId && entry?.tier != null ? entry.tier : bondTier(count, thresholds, record?.maxCount);
   // the record is the active effect's (bondEffectRecord): a strategy's replacement brings its own phase table
   const phased = bondPhased(data.get('config'));
-  const stage = bondStage({ active: entry ? !!entry.active : tier > 0, tier, count, layers, tempLayers }, record, phased);
-  return { record, count, thresholds, tier, stage, phased, layers, tempLayers, total };
+  const seasons = bondId === YAN_SEASONS_BOND;
+  const twins = bondId === LATERANO_TWINS_BOND;
+  const stage = seasons ? tier : bondStage({ active: entry ? !!entry.active : tier > 0, tier, count, layers, tempLayers }, record, phased);
+  const cap = seasons || twins ? thresholds.at(-1) ?? null : bondCountCap(thresholds);
+  const customIcon = seasons ? yanSeasonsIcon(entry?.off ? 0 : tier) : twins ? lateranoTwinsIcon(entry?.mask) : null;
+  const discClass = seasons ? 'bond--yan-seasons' : twins ? 'bond--laterano-twins' : null;
+  return { record, count, thresholds, tier, stage, phased, layers, tempLayers, total, cap, customIcon, discClass };
 }
 
 /**
@@ -219,7 +243,7 @@ export function BondStrip({ bonds, layersDisabled = false, onOpen, openId = null
       aria-label=${owner ? t('{owner} 的盟约', { owner }) : t('我的盟约')} data-owner=${owner || null}>
     ${owner ? html`<${OwnerTag} owner=${owner} />` : null}
     ${shown.map((b) => {
-      const { record: rec, thresholds: th, count, tier, stage, phased, tempLayers, total } = bondDisplay(b.bondId, b);
+      const { record: rec, thresholds: th, count, tier, stage, phased, tempLayers, total, cap, customIcon, discClass } = bondDisplay(b.bondId, b);
       const hexTip = bondHexEffects(b).map((e) => `\n${e.tip}`).join('');
       // the disc's sprite (the full ring once active, at every tier): the stage numeral sits on its rim (规程 only)
       const { full } = bondFrame(b.off ? { disabled: true } : { active: !!b.active, members: count, minCount: th[0] ?? 0, phased });
@@ -229,17 +253,16 @@ export function BondStrip({ bonds, layersDisabled = false, onOpen, openId = null
         const name = rec?.name || b.bondId;
         return html`<div key=${b.bondId} role="listitem" data-bond=${b.bondId} data-off="1"
             class=${cx('bslot', 'is-off', openId === b.bondId && 'is-open')} style=${frameStyle}>
-          <${BondDisc} name=${name} icon=${bondIconUrl(m, b.bondId)} tier=${0} active=${false}
+          <${BondDisc} name=${name} icon=${customIcon || bondIconUrl(m, b.bondId)} tier=${0} active=${false}
             disabled=${true} size="sm" showName=${true} layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
             title=${t('{tip} · {n} 名成员', { tip: briefingBondTip(name, 'off'), n: count }) + hexTip} />
           <span class="bslot__count bslot__off">${t('本局禁用')}</span>
         </div>`;
       }
-      // the tooltip's count: the popup's denominator (gameLogic bondCountCap)
-      const cap = bondCountCap(th);
       return html`<div key=${b.bondId} role="listitem" data-bond=${b.bondId} data-harmony=${b.harmony > 0 ? b.harmony : null}
           class=${cx('bslot', b.active && 'is-active', tempLayers > 0 && 'has-temp-layers', full && 'is-full', openId === b.bondId && 'is-open')} style=${frameStyle}>
-        <${BondDisc} name=${rec?.name || b.bondId} icon=${bondIconUrl(m, b.bondId)} layers=${rec?.noStack ? undefined : total}
+        <${BondDisc} name=${rec?.name || b.bondId} icon=${customIcon || bondIconUrl(m, b.bondId)}
+          class=${discClass} layers=${rec?.noStack ? undefined : total}
           tier=${tier} members=${count} minCount=${th[0] ?? 0} active=${!!b.active} phased=${phased} size="sm" showName=${true}
           layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
           title=${`${rec?.name || b.bondId} ${count}/${cap ?? '-'}${b.harmony > 0 ? t('（含调和 +{harmony}）', { harmony: b.harmony }) : ''}${hexTip}`} />
@@ -272,7 +295,7 @@ export function BondStrip({ bonds, layersDisabled = false, onOpen, openId = null
  *   `entry.harmony` (the server's bond views: the +1 调和 added to `count`): 在场 n（含调和 +1） and the 调和 row
  */
 export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember, place = null, over = false, beside = null, owner = null, ownerId, off = false, coreAbsent = false, morphMode = 'official', modal = false, dimUnowned = true, onPrevious = null, onNext = null }) {
-  const { record: b, count, thresholds: th, tier: reachedTier, stage: reachedStage, phased, layers, tempLayers, total } = bondDisplay(bondId, entry);
+  const { record: b, count, thresholds: th, tier: reachedTier, stage: reachedStage, phased, layers, tempLayers, total, cap, customIcon, discClass } = bondDisplay(bondId, entry);
   if (!b) return null;
   // A greyed regulation core has its own explanation, distinct from a mode-disabled bond.
   const modeOff = !!entry?.off || (!!off && !coreAbsent);
@@ -291,9 +314,10 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   const rawChess = (id) => data.lookup('chess', id);
   const siOf = (mb) => (mb.diy || mb.rec ? null : memberStandIn(priv, rawChess(mb.id), data.get('backups'), rawChess));
   const countsHand = entry?.countsHand ?? b.countsHand;
-  // the 在场 count's denominator (gameLogic bondCountCap): the FIRST threshold, as the official popup draws it in both
-  // families (§37.342: 盟约 维多利亚 7/3 ✓, BV1yyC9BPEXV 1600 s; 规程 不屈 3/2 ✓ 阶段Ⅱ, PR #923's round-11 screenshot)
-  const cap = bondCountCap(th) ?? '-';
+  const seasons = bondId === YAN_SEASONS_BOND;
+  const chongyuePromoted = seasons && [...(priv?.board || []), ...(priv?.hand || []), ...(priv?.temp || [])]
+    .some((piece) => piece?.kind === 'chess' && piece.id === YAN_SEASONS_CHONGYUE_ID && piece.tier === 7);
+  const twins = bondId === LATERANO_TWINS_BOND;
   const at = place || (beside === 'left' ? 'beside' : 'left');
   // the header disc (split): once active, the lit ring split by the first threshold (N_N) in both families — 盟约 as on
   // its strip (§37.342), 规程 unlike its strip's unbroken 1_1: in PR #923's round-11 screenshot the open 不屈 card
@@ -313,7 +337,8 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   ${modal ? html`<button type="button" class="bpop__close" aria-label=${t('关闭')} onClick=${onClose}><${Icon} name="close" /></button>` : null}
   <header class=${cx('bpop__head', active && 'is-active')}>
     <div class="bpop__disc">
-      <${BondDisc} name=${b.name} icon=${bondIconUrl(data.get('assets'), bondId)} tier=${tier}
+      <${BondDisc} name=${b.name} icon=${customIcon || bondIconUrl(data.get('assets'), bondId)}
+        class=${discClass} tier=${tier}
         members=${count} minCount=${th[0] ?? 0} active=${active} disabled=${modeOff || coreAbsent} phased=${phased} split=${true} showName=${false} />
     </div>
     <div class="bpop__titles">
@@ -322,7 +347,7 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
       <div class="bpop__facts">
         ${modeOff ? null : html`<span class=${cx('bpop__population', !active && 'is-inactive')} style=${!active ? `--bpop-inactive-bg: ${uiBackground('bondDetail/bond_inactive_bg')}` : null}>
           <${Icon} name="users" /><span class="sr-only">${t('在场')}</span>
-          <span class="bpop__tally"><b class="num bpop__count">${count}</b><span class="num bpop__cap">/${cap}</span></span>
+          <span class="bpop__tally"><b class="num bpop__count">${count}</b><span class="num bpop__cap">/${cap ?? '-'}</span></span>
           ${active ? html`<span class="bpop__check" aria-label=${t('已激活')}><${Icon} name="check" /></span>` : html`<span class="bpop__stage bpop__inactive">${t('尚未激活')}</span>`}
         </span>`}
         ${countsHand && !modeOff ? html`<small>${t('（含整备区）')}</small>` : null}
@@ -339,7 +364,14 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   <div class="bpop__body">
   ${coreAbsent ? html`<p class="bpop__off" role="note">${briefingBondTip(b.name, 'off', 0, true)}</p>` : modeOff ? html`<p class="bpop__off" role="note">${t('本模式下该盟约不会激活（其干员仍可能因所属的其他盟约出现）')}</p>` : null}
     <section class="bpop__sec">
-      <${RichText} as="p" text=${formatBondEffect(b, total)} class="bpop__desc" />
+      ${seasons ? SEASON_EFFECTS.map(([name, text], index) => html`<div key=${name} class=${cx('bpop__hex', tier > index && (index < 3 || entry?.winter) && 't-mint')}>
+        <p class="bpop__desc"><b>${index + 1} ${name}</b> · ${text}</p>
+      </div>`) : twins ? html`
+        <p class="bpop__desc">仅在本方普通战斗生效。</p>
+        ${TWINS_EFFECTS.map((text, index) => html`<div key=${index} class=${cx('bpop__hex', active && tier > index && 't-mint')}>
+          <p class="bpop__desc"><b>${index + 1} 人</b> · ${text}</p>
+        </div>`)}
+      ` : html`<${RichText} as="p" text=${formatBondEffect(b, total)} class="bpop__desc" />`}
     </section>
     ${hexEffects.length ? html`<section class="bpop__sec bpop__sec--hex">
       <h4><span class="sw-sec__name"><i>[</i> ${t('海克斯追加效果')} <i>]</i></span></h4>
@@ -366,7 +398,8 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
               onClick=${onMember ? () => (si ? onMember(mb.id, items, si.standInFor) : mb.pick ? onMember(mb.id, items, null, mb.pick) : onMember(mb.id, items)) : undefined}
               data-granted=${mb.granted ? '1' : null} data-standin=${si ? si.charId : null} data-diy=${mb.diy ? mb.rec?.charId || '1' : null}
               title=${`${name}${si ? t('（{note}）', { note: standInForText(mb.name) }) : ''}${mb.granted ? (mb.deepSea ? t('（深海倾灭：永久追加阿戈尔盟约，保留原盟约）') : t('（变形同构体：视为本盟约成员）')) : ''}${mb.banned ? t('（本局禁用）') : mb.onBoard ? t('（在场）') : mb.owned ? t('（整备区）') : ''}`}>
-            <${SquareOperatorThumb} id=${mb.id} ownerId=${ownerId ?? priv?.playerId} dim=${mb.banned || (dimUnowned && !mb.owned)} rec=${si || mb.rec || getChess(mb.id)} title=${name} />
+            <${SquareOperatorThumb} id=${mb.id} ownerId=${ownerId ?? priv?.playerId} dim=${mb.banned || (dimUnowned && !mb.owned)}
+              rec=${si || mb.rec || getChess(mb.id)} tier=${chongyuePromoted && mb.id === YAN_SEASONS_CHONGYUE_ID ? 7 : undefined} title=${name} />
             ${mb.banned ? html`<span class="bpop__ban" aria-hidden="true"><${Icon} name="close" /></span>` : null}
             <span class="bpop__mname">${name}</span>
             ${mb.granted ? html`<span class="bpop__iso" aria-hidden="true">${mb.deepSea ? t('深海转化') : t('同构')}</span>` : null}

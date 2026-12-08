@@ -1,4 +1,4 @@
-// 魔王冠冕（彩）：干员 +1 阻挡、50% 全属性起，完美 +1% / 非完美 −2%，下限 15%、无上限。
+// 魔王冠冕（彩）：干员 +1 阻挡、50% 全属性起，完美 +3% / 非完美 −2%，下限 15%、无上限。
 // 用户 2026-11-18 确认：加算；全属性 = 攻/防/最大生命/法抗；只统计自己的普通战斗；仅自己的干员。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,20 +49,20 @@ test('目录条目为彩色战斗卡，文案含全部数值与下限', () => {
   assert.equal(entry.rarity, '彩');
   assert.deepEqual(entry.tags, ['战斗']);
   assert.equal(entry.effect,
-    '干员获得 1 点阻挡数，并获得 50% 全属性提升。每次完美作战使该提升额外 +1%，非完美作战则 -2%；加成无上限，最低 15%。');
+    '干员获得 1 点阻挡数，并获得 50% 全属性提升。每次完美作战使该提升额外 +3%，非完美作战则 -2%；加成无上限，最低 15%。');
 });
 
-test('选卡后冠冕从 50% 起算，完美 +1、非完美 -2、下限 15、无上限', () => {
+test('选卡后冠冕从 50% 起算，完美 +3、非完美 -2、下限 15、无上限', () => {
   const { match, ps } = fixture();
   assert.equal(hexCrownPct(ps), 0);
   ps.hexPicks = [{ id: 'hex_crown', name: '魔王冠冕', rarity: '彩', round: 1 }];
   assert.equal(applyHexEffect(match, ps, card('魔王冠冕')).status, 'applied');
   assert.equal(hexCrownPct(ps), 50);
 
-  assert.deepEqual(settleHexCrown(ps, true), { before: 50, after: 51, perfect: true });
+  assert.deepEqual(settleHexCrown(ps, true), { before: 50, after: 53, perfect: true });
+  assert.equal(hexCrownPct(ps), 53);
+  assert.deepEqual(settleHexCrown(ps, false), { before: 53, after: 51, perfect: false });
   assert.equal(hexCrownPct(ps), 51);
-  assert.deepEqual(settleHexCrown(ps, false), { before: 51, after: 49, perfect: false });
-  assert.equal(hexCrownPct(ps), 49);
 
   // 下限 15：连续失败的扣减在 15% 处停住，不再继续下降
   for (let i = 0; i < 40; i++) settleHexCrown(ps, false);
@@ -72,7 +72,7 @@ test('选卡后冠冕从 50% 起算，完美 +1、非完美 -2、下限 15、无
 
   // 无上限：从 15% 起连续完美可以一直累加
   for (let i = 0; i < 100; i++) settleHexCrown(ps, true);
-  assert.equal(hexCrownPct(ps), 115);
+  assert.equal(hexCrownPct(ps), 315);
   match.dispose();
 });
 

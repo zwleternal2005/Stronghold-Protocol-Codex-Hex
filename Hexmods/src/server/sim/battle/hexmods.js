@@ -7,6 +7,16 @@
 // 开场类在 battleStart 统一结算（需要全队列信息：干员数、相邻、玩家生命）；持续类挂在
 // hpChanged / skillStart / attack / tick 上。深海倾灭通过 battleEnd 只输出本场持久增量。
 import * as S from '../content/support/index.js';
+import { hasHp } from '../attack.js';
+import { weaknessType, WEAKNESS_PRIORITY } from '../content/garrisons/battle.js';
+import {
+  YAN_SEASONS_CARD, YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_CARD, LATERANO_TWINS_LEMUEN_CHAR,
+  LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID,
+} from '../../../shared/diy.js';
+import {
+  LATERANO_TWINS_BULLETS_PER_LAYER, LATERANO_TWINS_ATK_PER_LAYER, LATERANO_TWINS_ASPD_PER_LAYER,
+  LATERANO_TWINS_AMMO_PER_LAYER, LATERANO_TWINS_PIERCE_PER_BULLET, LATERANO_TWINS_TRUE_PER_BULLET,
+} from '../../../shared/hexCatalog.js';
 
 const OP = 'op';
 const ALLY = 'ally';
@@ -87,7 +97,7 @@ export function applyOpeningHexes(battle) {
         battle.addBuff(unit, { key: 'hex:lastStand', persist: true, allowDead: true,
           mods: { atkPct: 0.80, defPct: 0.80, hpPct: 0.80, resMul: 1.8 } });
       }
-      // 魔王冠冕：干员 +1 阻挡，并按当前总加成（50% 起，完美 +1% / 非完美 −2%，下限 15%）
+      // 魔王冠冕：干员 +1 阻挡，并按当前总加成（50% 起，完美 +3% / 非完美 −2%，下限 15%）
       // 提升攻击、防御、最大生命与法抗。加成在结算时更新，每场开场重新应用；此处再夹一次下限做双保险。
       const crownRaw = Number(unit.player?.input?.hexCrown);
       if (Number.isFinite(crownRaw) && crownRaw > 0) {
@@ -103,9 +113,8 @@ export function applyOpeningHexes(battle) {
     // 少而精：该玩家的干员不超过 5 名（不含召唤物、装置）
     if (ops.length > 0 && ops.length <= 5 && picks.includes('少而精')) {
       for (const unit of ops) {
-        // 2026-11-25 增强：额外 +2 阻挡数
         battle.addBuff(unit, { key: 'hex:fewElite', persist: true, allowDead: true,
-          mods: { atkPct: 0.80, hpPct: 0.80, aspd: 20, blockCnt: 2 } });
+          mods: { atkPct: 1.60, hpPct: 1.60, aspd: 40, blockCnt: 4 } });
       }
     }
     // 背水一战：玩家生命不高于本局初始生命 50%
@@ -207,7 +216,7 @@ function onImmortalFatal(battle, ctx) {
   unit._hexImmortalUntil = Number.isFinite(battle.time) ? battle.time + 3.5 : Infinity;
 }
 
-/** 第四艺术：每第 4 次对敌普攻，主目标与相邻另一敌人各受 120% 攻击法术伤害。 */
+/** 第四艺术：每第 4 次对敌普攻，主目标与相邻另一敌人各受 44% 攻击法术伤害。 */
 function onAttack(battle, ctx) {
   const unit = ctx.attacker;
   if (!isOwnOp(unit)) return;
@@ -227,7 +236,7 @@ function onAttack(battle, ctx) {
   if (!primary || !primary.alive) return;
   const targets = [primary, adjacentEnemy(battle, primary, unit)].filter(t => t && t.alive);
   for (const target of targets) {
-    battle.dealDamage({ source: unit, credit: unit, target, amount: unit.s.atk * 1.2, type: 'arts',
+    battle.dealDamage({ source: unit, credit: unit, target, amount: unit.s.atk * 0.44, type: 'arts',
       attackType: 'ADDITION', applyWay: 'NONE', calculation: 'precomputed', dodgeMode: 'ignore',
       tags: ['hex:fourthArt'] });
   }
@@ -340,6 +349,131 @@ export function initHexDeepSeaPlayer(battle, player) {
     }
     result.hexDeepSeaGains = gains;
   });
+}
+
+const YAN_SUMMER_FAVORED = new Set(['char_2026_yu', 'char_2025_shu', 'char_2015_dusk', 'char_2024_chyue']);
+const YAN_SUMMER_SECONDARY = new Set([
+  'dot', 'periodic', 'hpLoss', 'addition', 'extra', 'extraAttack', 'counter', 'reflect', 'talent', 'module',
+  'trap', 'drone', 'blazeGround', 'blazeAid',
+]);
+
+function isYanSeasonsOperator(unit, state) {
+  return isOwnOp(unit) && unit.player === state.player && S.unitBonds(unit).includes('yanShip');
+}
+
+function isYanSeasonsChongyue(unit, state) {
+  return unit?.kind === OP && unit.player === state.player && unit.defId === YAN_SEASONS_CHONGYUE_ID
+    && state.chongyueUids.has(unit.uid);
+}
+
+/** 个人常规场的四时数据由比赛端计算。 */
+export function initYanSeasons(battle) {
+  if (battle.kind !== 'normal' || battle.players.length !== 1) return;
+  const [player] = battle.players;
+  const input = player.input;
+  const mods = input.hexMods?.yanSeasons;
+  if (!input.hexPicks?.includes(YAN_SEASONS_CARD) || !Number.isInteger(mods?.rank) || mods.rank < 0 || mods.rank > 4) return;
+  const chongyueUids = new Set();
+  for (const piece of [...(input.units ?? []), ...(input.bench ?? [])]) {
+    if (piece?.kind !== 'token' && piece?.chessId === YAN_SEASONS_CHONGYUE_ID && Number.isInteger(piece.uid)) {
+      chongyueUids.add(piece.uid);
+    }
+  }
+  const state = battle._yanSeasons = { player, rank: mods.rank, mods, chongyueUids, kills: 0 };
+  battle.yanSeasonsIndependentElements = mods.winter === true;
+  if (state.rank >= 2) battle.on('damageApplied', ({ source, target, dmg }) => {
+    if (target.side !== 'enemy' || !hasHp(target) || !isYanSeasonsOperator(source, state)) return;
+    if (!dmg || dmg.origin || (!dmg.isAttack && !dmg.isSkill)) return;
+    if (dmg.attackType !== 'NORMAL' && dmg.attackType !== 'SPLASH') return;
+    if (dmg.type !== 'phys' && dmg.type !== 'arts' && dmg.type !== 'true') return;
+    if (dmg.tags.some(tag => YAN_SUMMER_SECONDARY.has(tag))) return;
+    const ratio = YAN_SUMMER_FAVORED.has(source.def.charId) ? 0.25 : 0.10;
+    // 保留统计与击杀归属，附伤自身不触发来源侧的攻击和技能效果。
+    battle.dealDamage({ credit: source, target, amount: source.s.atk * ratio, type: 'true',
+      attackType: 'ADDITION', applyWay: 'NONE', calculation: 'resolved', dodgeMode: 'ignore',
+      tags: ['addition', 'hex:yanSeasons:summer'] });
+  }, { priority: -100 });
+  if (state.rank >= 3) battle.on('damageCalculateTarget', ({ source, target, dmg }) => {
+    if (target.side === 'enemy' && (dmg.type === 'phys' || dmg.type === 'arts') && isYanSeasonsOperator(source, state)) {
+      dmg.type = weaknessType(source, target, dmg);
+    }
+  }, { priority: WEAKNESS_PRIORITY });
+  if (chongyueUids.size) battle.on('death', ({ unit, reason, killer }) => {
+    if (reason === 'killed' && unit.side === 'enemy' && unit.counted && isYanSeasonsChongyue(killer, state)) state.kills++;
+  });
+}
+
+export function applyYanSeasonsUnit(battle, unit) {
+  const state = battle._yanSeasons;
+  if (!state) return;
+  if (state.rank >= 3 && isYanSeasonsOperator(unit, state)) {
+    S.passiveBuff(battle, unit, 'hex:yanSeasons:autumn', { defIgnorePct: 0.05, resIgnorePct: 0.05 });
+  }
+  if (isYanSeasonsChongyue(unit, state)) {
+    const { chongyueAtkPct, chongyueAspd } = state.mods;
+    const atkPct = Number.isFinite(chongyueAtkPct) ? Math.max(0, chongyueAtkPct) : 0;
+    const aspd = Number.isFinite(chongyueAspd) ? Math.max(0, chongyueAspd) : 0;
+    if (atkPct > 0 || aspd > 0) S.passiveBuff(battle, unit, 'hex:yanSeasons:chongyue', { atkPct, aspd });
+  }
+}
+
+function lateranoTwinsRole(unit, player) {
+  if (!isOwnOp(unit) || unit.player !== player || !Number.isInteger(unit.uid) || unit.def.standInFor || unit.def.diyFor) return 0;
+  if (unit.defId === LATERANO_TWINS_ANGEL_ID || unit.defId === LATERANO_TWINS_ANGEL_ELITE_ID) return 2;
+  return unit.def.charId === LATERANO_TWINS_LEMUEN_CHAR ? 1 : 0;
+}
+
+function applyLateranoTwinsBuff(battle, unit, state) {
+  const role = lateranoTwinsRole(unit, state.player);
+  if (!(role & state.mask)) return;
+  const layers = Math.floor((state.previousAmmo + state.spent.ammoSpent) / LATERANO_TWINS_BULLETS_PER_LAYER);
+  const pen = role === 2 && state.mask === 3 ? state.spent.lemuenSpent * LATERANO_TWINS_PIERCE_PER_BULLET : 0;
+  S.passiveBuff(battle, unit, 'hex:lateranoTwins', {
+    atkPct: layers * LATERANO_TWINS_ATK_PER_LAYER, aspd: layers * LATERANO_TWINS_ASPD_PER_LAYER,
+    defIgnorePct: pen, resIgnorePct: pen,
+  });
+}
+
+/** 只在持有者自己的普通战斗中生效。输入是上一轮的总实耗，输出只记录本场新增。 */
+export function initLateranoTwins(battle) {
+  if (battle.kind !== 'normal' || battle.players.length !== 1) return;
+  const [player] = battle.players;
+  const mods = player.input.hexMods?.lateranoTwins;
+  if (!player.input.hexPicks?.includes(LATERANO_TWINS_CARD) || !Number.isSafeInteger(mods?.ammoSpent) || mods.ammoSpent < 0) return;
+  const mask = player.units.reduce((bits, unit) => bits | lateranoTwinsRole(unit, player), 0);
+  if (!mask || mask !== mods.mask) return;
+  const spent = player.lateranoTwins = { ammoSpent: 0, lemuenSpent: 0, angelSpent: 0 };
+  const state = battle._lateranoTwins = { player, mask, spent, previousAmmo: mods.ammoSpent };
+  battle.on('ammoSpent', ({ unit, count }) => {
+    if (!isOwnOp(unit) || unit.player !== player || !Number.isInteger(unit.uid) || !Number.isSafeInteger(count) || count < 1) return;
+    const prevLayers = Math.floor((state.previousAmmo + spent.ammoSpent) / LATERANO_TWINS_BULLETS_PER_LAYER);
+    const role = lateranoTwinsRole(unit, player);
+    spent.ammoSpent += count;
+    if (role === 1) spent.lemuenSpent += count;
+    if (role === 2) spent.angelSpent += count;
+    const layersChanged = Math.floor((state.previousAmmo + spent.ammoSpent) / LATERANO_TWINS_BULLETS_PER_LAYER) !== prevLayers;
+    if (layersChanged || (role === 1 && mask === 3)) {
+      for (const member of player.units) if (!member.removed) applyLateranoTwinsBuff(battle, member, state);
+    }
+  });
+  battle.on('skillStart', ({ unit, skill }) => {
+    if (!(lateranoTwinsRole(unit, player) & mask) || skill.kind !== 'ammo' || !skill.active || !(skill.ammoLeft > 0)) return;
+    const layers = Math.floor((state.previousAmmo + spent.ammoSpent) / LATERANO_TWINS_BULLETS_PER_LAYER);
+    skill.ammoLeft += Math.floor(skill.ammoLeft * layers * LATERANO_TWINS_AMMO_PER_LAYER + 1e-9);
+  }, { priority: -100 });
+  if (mask === 3) battle.on('damageApplied', ({ source, target, dmg, amount }) => {
+    if (!spent.angelSpent || lateranoTwinsRole(source, player) !== 1 || target.side !== 'enemy' || !hasHp(target)) return;
+    if (!dmg || dmg.origin || (!dmg.isAttack && !dmg.isSkill) || (dmg.attackType !== 'NORMAL' && dmg.attackType !== 'SPLASH')) return;
+    if (dmg.tags.some(tag => YAN_SUMMER_SECONDARY.has(tag))) return;
+    battle.dealDamage({ credit: source, target, amount: amount * spent.angelSpent * LATERANO_TWINS_TRUE_PER_BULLET,
+      type: 'true', attackType: 'ADDITION', applyWay: 'NONE', calculation: 'resolved', dodgeMode: 'ignore',
+      tags: ['addition', 'hex:lateranoTwins:true'] });
+  }, { priority: -100 });
+}
+
+export function applyLateranoTwinsUnit(battle, unit) {
+  const state = battle._lateranoTwins;
+  if (state) applyLateranoTwinsBuff(battle, unit, state);
 }
 
 /** v0.1.3 会在战斗内注册钩子的卡名；没有它就不安装，未选卡的对局保持原执行路径。 */

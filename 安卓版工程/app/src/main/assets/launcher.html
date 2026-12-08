@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f8f5">
+<title>卫戍协议：规程 · 安卓启动器</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f2f8f5;
+    --surface: #fff;
+    --ink: #193e37;
+    --muted: #506d65;
+    --mint: #e0f1e9;
+    --line: #d7e6de;
+    --green: #166b55;
+    --blue: #24658e;
+    --ice: #e9f3fa;
+    --shadow: 0 12px 32px #254e3a0b;
+    --radius: clamp(1rem, 3vw, 1.55rem);
+    --gap: clamp(.75rem, 2.6vw, 1.2rem);
+    --pad: clamp(.9rem, 4vw, 1.65rem);
+    font-family: system-ui, "Microsoft YaHei", sans-serif;
+    line-height: 1.55;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: radial-gradient(ellipse at 95% 0%, #e3f1f7 0, transparent 47%), var(--bg); color: var(--ink); }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button, a { -webkit-tap-highlight-color: #166b5523; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+  button:disabled { cursor: wait; opacity: .65; }
+  h1, h2, h3, p { margin: 0; }
+  a { color: var(--blue); text-underline-offset: .23em; }
+  .shell {
+    width: min(100%, 53rem); margin-inline: auto;
+    padding: max(.7rem, env(safe-area-inset-top)) max(var(--gap), env(safe-area-inset-right)) max(.9rem, env(safe-area-inset-bottom)) max(var(--gap), env(safe-area-inset-left));
+  }
+  .masthead { display: flex; align-items: center; gap: .66rem; padding: .55rem .15rem .9rem; }
+  .brand-mark { position: relative; flex: 0 0 2.35rem; height: 2.35rem; display: grid; place-items: center; background: var(--green); color: #fff; border-radius: .72rem; font: 700 1.55rem Georgia, serif; }
+  .brand-mark sup { position: absolute; right: .24rem; top: .13rem; color: #c4ebda; font: 600 .68rem system-ui; }
+  .brand-name { font-size: .96rem; font-weight: 750; letter-spacing: .06em; }
+  .brand-sub { color: var(--muted); font-size: .76rem; }
+  .platform { margin-inline-start: auto; background: var(--ice); color: var(--blue); padding: .2rem .5rem; border-radius: 1rem; font-size: .75rem; white-space: nowrap; font-weight: 650; }
+  .launcher-grid { display: grid; gap: var(--gap); min-width: 0; }
+  .nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .24rem; padding: .27rem; border: 1px solid var(--line); background: #eaf4ee; border-radius: .88rem; }
+  .nav button { min-height: 44px; padding: .35rem .12rem; border: 0; background: transparent; border-radius: .62rem; font-weight: 680; font-size: clamp(.71rem, 2.6vw, .93rem); }
+  .nav [aria-selected="true"] { color: var(--green); background: var(--surface); box-shadow: 0 2px 9px #23574113; }
+  .nav-icon { margin-inline-end: .17em; }
+  .workspace, .panel { min-width: 0; }
+  .panel { display: grid; gap: var(--gap); }
+  .play-grid { display: grid; gap: var(--gap); min-width: 0; }
+  .mode { display: flex; justify-content: space-between; gap: .4rem; margin-top: .65rem; align-items: center; font-size: .83rem; }
+  .mode strong { color: var(--green); }
+  .action-row.launches { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
+  .action-row.launches:has(#stop-game:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) auto; }
+  .launches button { min-width: 0; padding-inline: clamp(.34rem, 1.2vw, .8rem); }
+  .launches #launch-cloud { color: #1d5c80; background: #e9f3fa; border-color: #bed8e7; }
+  .launches .chip { padding-inline: .35rem; }
+  .launches #stop-game { min-width: 44px; justify-content: center; }
+  .launches :is(#launch-label, #cloud-label) { text-wrap: balance; }
+  .status-action { min-height: 44px; border: 0; background: transparent; color: var(--blue); padding: .25rem; font-size: .78rem; }
+  .status-action:hover { color: var(--green); }
+  .version-flow { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .65rem; margin-top: .7rem; font: 700 clamp(1rem, 3.5vw, 1.6rem) ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  .version-flow #latest-version { color: var(--green); }
+  .update-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; list-style: none; margin: .8rem 0 0; padding: 0; }
+  .update-steps li { display: grid; gap: .17rem; min-width: 0; padding: .42rem .25rem; border-radius: .48rem; background: #f2f7f4; color: var(--muted); text-align: center; font-size: clamp(.66rem, 2vw, .83rem); line-height: 1.3; }
+  .update-steps li[data-status="running"] { background: var(--ice); color: var(--blue); }
+  .update-steps li[data-status="done"] { background: var(--mint); color: var(--green); }
+  .update-steps small { font-size: .7rem; }
+  .runtime-log { margin: .72rem 0 0; padding: .78rem; max-height: min(46vh, 19rem); overflow: auto; border-radius: .65rem; background: #173734; color: #e3f4e9; white-space: pre-wrap; overflow-wrap: anywhere; font: .78rem/1.6 ui-monospace, Consolas, monospace; }
+  .announcement { width: 100%; justify-content: space-between; padding-inline: var(--pad); text-align: start; }
+  .announcement span { display: grid; }
+  .announcement small { font-weight: 500; color: var(--muted); }
+  @media (min-width: 690px) {
+    .shell { width: min(100%, 68rem); }
+    .launcher-grid { grid-template-columns: 8.5rem minmax(0, 1fr); align-items: start; }
+    .nav { grid-template-columns: minmax(0, 1fr); }
+    .nav button { text-align: start; padding-inline: .6rem; }
+    .play-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+  }
+  @media (max-width: 455px) {
+    .nav-icon { display: none; }
+    .launches .chip { font-size: .65rem; }
+  }
+  .card { min-width: 0; padding: var(--pad); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .hero { position: relative; isolation: isolate; min-height: clamp(9rem, 26vw, 14rem); display: grid; align-content: center; background: linear-gradient(113deg, #f9fcfa 20%, #e5f3eb 68%, #d9ebf7 100%); overflow: hidden; }
+  .hero h1 { font-size: clamp(1.5rem, 5.6vw, 3rem); line-height: 1.18; letter-spacing: -.04em; }
+  .hero em { font-style: normal; color: var(--green); }
+  .hero p { margin-top: .63rem; color: var(--muted); font-size: clamp(.8rem, 2.8vw, 1rem); }
+  .insignia { position: absolute; z-index: -1; right: clamp(-.48rem, 5vw, 3.8rem); top: 50%; width: clamp(6.7rem, 25vw, 13.5rem); aspect-ratio: 1; transform: translateY(-50%); border-radius: 50%; border: 1px solid #6aa29758; background-image: radial-gradient(#659e952d 1px, transparent 1px); background-size: 12px 12px; display: grid; place-items: center; }
+  .insignia::before { content: ""; position: absolute; inset: 11%; border: 1px dashed #6aa29775; border-radius: inherit; }
+  .hex { width: 60%; height: 63%; clip-path: polygon(50% 0, 94% 24%, 94% 76%, 50% 100%, 6% 76%, 6% 24%); background: linear-gradient(145deg, #4ca787, #206a77); color: #fff; display: grid; place-items: center; font: 700 clamp(2.1rem, 8vw, 5rem) Georgia, serif; }
+  .heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .4rem .65rem; }
+  h2 { font-size: clamp(1.26rem, 4vw, 1.7rem); line-height: 1.25; }
+  h3 { font-size: 1rem; }
+  .chip { padding: .2rem .59rem; border-radius: 999px; background: var(--ice); color: var(--blue); font-size: .74rem; font-weight: 675; max-width: 100%; overflow-wrap: anywhere; }
+  .chip.good { background: var(--mint); color: var(--green); }
+  .chip.error { background: #fff3e0; color: #785315; }
+  .note { margin-top: .38rem; font-size: .82rem; color: var(--muted); overflow-wrap: anywhere; }
+  .note.error { color: #9e342e; }
+  #game-status, #sync-detail { white-space: pre-line; }
+  .action { min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: .45rem; padding: .5rem .9rem; border: 1px solid var(--line); border-radius: .75rem; background: #f6faf8; color: var(--ink); text-align: center; font-weight: 700; font-size: .9rem; }
+  .action:hover { background: var(--mint); }
+  .action.primary { background: var(--green); border-color: var(--green); color: #fff; }
+  .action.primary:hover { background: #115844; }
+  .action-row { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .78rem; }
+  .action-row > * { flex: 1 1 9rem; }
+  .launches .action { justify-content: space-between; }
+  .feedback img { width: 1.15rem; height: 1.15rem; object-fit: contain; }
+  .support { width: min(32rem, calc(100% - 2rem)); max-height: calc(100% - 2rem); color: var(--ink); }
+  .support::backdrop { background: #0c2423a8; }
+  .support-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; margin-block: .8rem; }
+  .support-codes figure { margin: 0; padding: .35rem; text-align: center; font-size: .83rem; background: #f6faf8; border-radius: .5rem; }
+  .support-codes img { display: block; width: 100%; height: min(32vmin, 11rem); object-fit: contain; margin-bottom: .25rem; }
+  .facts { margin: .72rem 0 0; padding-top: .35rem; border-top: 1px solid var(--line); }
+  .facts div { display: flex; justify-content: space-between; align-items: baseline; gap: .45rem; padding-block: .36rem; }
+  .facts dt { color: var(--muted); font-size: .83rem; flex-shrink: 0; }
+  .facts dd { margin: 0; text-align: end; font-weight: 650; font-size: .83rem; overflow-wrap: anywhere; }
+  .transfer { margin-top: .75rem; }
+  .transfer .heading { color: var(--blue); font-size: .84rem; font-weight: 700; }
+  progress { display: block; width: 100%; height: .62rem; margin-block: .4rem; accent-color: var(--blue); }
+  .warning { padding: .6rem .72rem; margin-top: .72rem; border-inline-start: 3px solid #ba8a32; background: #fdf5e4; color: #705015; border-radius: .4rem; font-size: .85rem; }
+  .release-notes { display: grid; gap: .53rem; margin-top: .72rem; color: #375c52; overflow-wrap: anywhere; }
+  .release-notes ul { margin: 0; padding-inline-start: 1.35em; }
+  .release-notes li + li { margin-top: .35rem; }
+  .release-notes p, .release-notes li { font-size: .88rem; }
+  #update-notes { white-space: pre-wrap; }
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .05rem .5rem; color: var(--muted); font-size: .78rem; margin: .32rem .18rem 0; }
+  footer a { display: inline-flex; align-items: center; min-height: 44px; }
+  @media (orientation: landscape) and (max-height: 450px) {
+    :root { --gap: .55rem; --pad: .7rem; }
+    .masthead { padding-block: .15rem .45rem; }
+    .hero { min-height: 0; }
+    .hero h1 { font-size: clamp(1.5rem, 4.3vw, 2rem); }
+    .hero p { margin-top: .25rem; }
+    .insignia { width: 7.4rem; }
+  }
+  @media (prefers-reduced-motion: no-preference) { .action, .nav button { transition: background-color .16s, color .16s; } }
+</style>
+</head>
+<body>
+<main class="shell">
+  <header class="masthead">
+    <span class="brand-mark" aria-hidden="true">H<sup>+</sup></span>
+    <div><div class="brand-name">卫戍协议</div><div class="brand-sub">规程 · 海克斯模组启动器</div></div>
+    <span class="platform">安卓版</span>
+  </header>
+  <div class="launcher-grid">
+  <nav class="nav" role="tablist" aria-label="启动器功能">
+    <button type="button" id="tab-play" role="tab" aria-controls="play" aria-selected="true" data-panel="play"><span class="nav-icon" aria-hidden="true">◈</span>开始游玩</button>
+    <button type="button" id="tab-update" role="tab" aria-controls="update" aria-selected="false" tabindex="-1" data-panel="update"><span class="nav-icon" aria-hidden="true">↻</span>在线更新</button>
+    <button type="button" id="tab-health" role="tab" aria-controls="health" aria-selected="false" tabindex="-1" data-panel="health"><span class="nav-icon" aria-hidden="true">⌁</span>环境与验证</button>
+    <button type="button" id="tab-logs" role="tab" aria-controls="logs" aria-selected="false" tabindex="-1" data-panel="logs"><span class="nav-icon" aria-hidden="true">≡</span>启动诊断</button>
+  </nav>
+  <div class="workspace">
+  <section class="panel" id="play" role="tabpanel" aria-labelledby="tab-play" tabindex="0">
+    <div class="card hero">
+      <div class="insignia" aria-hidden="true"><span class="hex">H</span></div>
+      <h1>下一场模拟，<br><em>由你开启。</em></h1>
+      <p>规程 · 海克斯模组</p>
+    </div>
+    <div class="play-grid">
+      <section class="card" aria-labelledby="play-heading">
+        <div class="heading"><h2 id="play-heading">选择启动版本</h2><span class="chip good" id="app-version">v0.2.4</span></div>
+        <div class="mode"><strong>第三期下半</strong><span>海克斯模组已启用</span></div>
+        <div class="action-row launches">
+          <button class="action primary" id="launch" type="button" data-command="play"><span id="launch-label">本地游玩</span><span aria-hidden="true">↗</span></button>
+          <button class="action" id="launch-cloud" type="button" data-command="cloud"><span id="cloud-label">服务器联机游玩</span><span class="chip">Beta</span></button>
+          <button class="action" id="stop-game" type="button" data-command="stop" aria-label="停止启动" title="停止启动" hidden>■</button>
+        </div>
+        <p class="note">本地游玩无需联网。服务器联机使用本机素材，可与 PC 玩家同房游玩。</p>
+        <p class="note" id="game-status" role="status" hidden></p>
+      </section>
+      <section class="card" aria-labelledby="terminal-heading">
+        <div class="heading"><h3 id="terminal-heading">终端状态</h3><button class="status-action" type="button" data-command="health">重新检测 ↻</button></div>
+        <dl class="facts">
+          <div><dt>运行环境</dt><dd id="mini-environment">检测中</dd></div>
+          <div><dt>游戏文件</dt><dd id="mini-files">检测中</dd></div>
+          <div><dt>服务状态</dt><dd id="mini-service">未启动</dd></div>
+          <div><dt>在线版本</dt><dd id="release-summary" role="status">尚未检查</dd></div>
+        </dl>
+      </section>
+    </div>
+    <button class="action announcement" id="show-news" type="button" aria-haspopup="dialog"><span><strong>版本公告</strong><small>v0.2.4 云服联机</small></span>查看公告 →</button>
+  </section>
+  <section class="panel" id="update" role="tabpanel" aria-labelledby="tab-update" tabindex="0" hidden>
+    <section class="card" aria-labelledby="update-heading">
+      <div class="heading"><h2 id="update-heading">在线更新</h2><span class="chip" id="source-status">尚未检查</span></div>
+      <div class="version-flow" aria-label="已安装版本和在线版本"><span id="installed-version">—</span><span aria-hidden="true">→</span><strong id="latest-version">—</strong></div>
+      <ol class="update-steps" id="update-steps">
+        <li>检查版本<small>等待</small></li><li><span id="step-download">下载更新</span><small>等待</small></li><li>校验完整性<small>等待</small></li><li><span id="step-apply">启用更新</span><small>等待</small></li>
+      </ol>
+      <dl class="facts" id="package-size" hidden><div><dt>下载大小</dt><dd id="total-size"></dd></div></dl>
+      <p class="note" id="sync-detail" role="status">联网后可检查安卓更新。</p>
+      <div class="transfer" id="transfer" hidden>
+        <div class="heading"><span id="transfer-label">下载进度</span><span id="percent" aria-hidden="true"></span></div>
+        <progress id="progress" max="100" aria-labelledby="transfer-label" aria-describedby="transfer-size"></progress>
+        <p id="transfer-size" class="note"></p>
+      </div>
+      <div class="action-row">
+        <button class="action primary" id="check-update" type="button" data-command="check"><span id="check-label">检查更新</span><span aria-hidden="true">↻</span></button>
+        <button class="action primary" id="download-update" type="button" data-command="download" hidden>下载安装包</button>
+        <button class="action" id="cancel-update" type="button" data-command="cancel" hidden>取消下载</button>
+        <button class="action primary" id="install-update" type="button" data-command="install" hidden>安装更新</button>
+      </div>
+    </section>
+    <section class="card" id="update-notes-card" aria-labelledby="update-notes-heading" hidden>
+      <h3 id="update-notes-heading">更新说明</h3>
+      <div class="release-notes"><p id="update-notes"></p></div>
+    </section>
+  </section>
+  <section class="panel" id="health" role="tabpanel" aria-labelledby="tab-health" tabindex="0" hidden>
+    <section class="card">
+      <div class="heading"><h2>环境与验证</h2><button class="status-action" type="button" data-command="health">重新检测 ↻</button></div>
+      <dl class="facts"><div><dt>运行环境</dt><dd id="environment">检测中</dd></div><div><dt>游戏文件</dt><dd id="files">检测中</dd></div><div><dt>服务状态</dt><dd id="service">未启动</dd></div></dl>
+    </section>
+    <section class="card">
+      <div class="heading"><h3>游戏版本与完整性</h3><span class="chip">SHA-256</span></div>
+      <p class="note" id="verify-status" role="status">尚未执行完整校验</p>
+      <div class="action-row"><button class="action primary" id="verify-game" type="button" data-command="verify">开始版本验证</button></div>
+    </section>
+  </section>
+  <section class="panel" id="logs" role="tabpanel" aria-labelledby="tab-logs" tabindex="0" hidden>
+    <section class="card">
+      <h2>启动诊断</h2>
+      <p class="note" id="diagnostic" role="status">尚未发现启动异常。</p>
+      <pre class="runtime-log" id="runtime-log" tabindex="0">等待启动…</pre>
+      <div class="action-row"><button class="action primary" type="button" data-command="export">导出诊断报告</button><button class="action" type="button" data-command="clear-log">清空屏幕日志</button></div>
+    </section>
+  </section>
+  <footer>
+    <a class="action feedback" href="https://qm.qq.com/q/UxXFWMLHCo"><img src="qq-penguin.png" alt="" />加入 QQ 反馈群</a>
+    <button class="action" id="show-support" type="button" aria-haspopup="dialog">支持开发</button>
+  </footer>
+  </div>
+  </div>
+</main>
+<dialog class="card support" id="news" aria-labelledby="news-heading">
+      <div class="heading"><h2 id="news-heading">版本公告</h2><span class="chip good">v0.2.4</span><button class="action" id="close-news" type="button" autofocus>关闭</button></div>
+      <div class="release-notes">
+        <p class="warning">⚠ 不稳定版本，随时可能出现 BUG。如遇问题，请及时到<a href="https://qm.qq.com/q/UxXFWMLHCo">反馈群</a>报告，并附上复现步骤、截图或日志。</p>
+        <h3>v0.2.4 云服联机</h3>
+        <ul><li>启动器新增“服务器联机游玩”，使用本机安装的游戏素材，可与云服玩家在同一房间联机。</li><li>对启动器进行了修改和优化。</li></ul>
+        <h3>v0.2.3 修复</h3>
+        <ul><li>协防干员、调和、投资人不会被盟约抽签或模式规则禁用。</li><li>对被禁盟约的干员使用定向检索类道具时，仍可检索符合道具条件的干员。</li><li>修复幸运刷新触发错误商店后，暴躁铁皮被奇迹等刷新效果替换的问题。</li></ul>
+      </div>
+</dialog>
+<dialog class="card support" id="support" aria-labelledby="support-heading">
+  <div class="heading"><h2 id="support-heading">支持开发</h2><button class="action" id="close-support" type="button" autofocus>关闭</button></div>
+  <p class="note">感谢支持！可以私聊开发者，告知你想要更新的内容（比如海克斯等），我会尽量满足需求。打赏资金仅用于服务器维持和 Agent API 消耗费用，无盈利。</p>
+  <div class="support-codes">
+    <figure><img src="support-wechat.jpg" alt="微信收款二维码"><figcaption>微信</figcaption></figure>
+    <figure><img src="support-alipay.jpg" alt="支付宝收款二维码"><figcaption>支付宝</figcaption></figure>
+  </div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+const phases = {
+  idle: ['尚未检查', '联网后可检查安卓更新。'],
+  checking: ['正在检查', '正在检查安卓更新…'],
+  unavailable: ['暂无可用更新', '暂未发布安卓更新。仍可离线游玩。'],
+  'up-to-date': ['已是最新版本', '当前已是最新可用版本。'],
+  available: ['有可用更新', '可以下载安卓更新。'],
+  downloading: ['正在下载', '正在下载更新…'],
+  verifying: ['正在验证', '正在验证下载文件…'],
+  cancelling: ['正在取消', '正在取消更新…'],
+  ready: ['可以安装', '安装包已验证，请在 Android 安装界面确认。'],
+  staged: ['增量已就绪', '下次进入游戏时启用，无需重装 APK。'],
+  error: ['更新失败', '更新未完成，请重新检查。仍可离线游玩。']
+};
+
+function activate(panelId) {
+  for (const tab of tabs) {
+    const selected = tab.dataset.panel === panelId;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    $(tab.dataset.panel).hidden = !selected;
+    if (selected) tab.focus({ preventScroll: true });
+  }
+  window.scrollTo(0, 0);
+}
+
+function send(command) {
+  if (window.Launcher && typeof window.Launcher.run === 'function') {
+    window.Launcher.run(command);
+  }
+}
+
+function text(id, value) {
+  const element = $(id);
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function formatBytes(bytes) {
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+  return `${unit === 0 ? Math.floor(bytes) : bytes.toFixed(bytes < 10 ? 2 : 1)} ${units[unit]}`;
+}
+
+function renderTransfer(phase, bytes, total) {
+  const visible = ['downloading', 'verifying', 'cancelling', 'ready'].includes(phase);
+  $('transfer').hidden = !visible;
+  if (!visible) return;
+
+  const activeLabel = phase === 'downloading' && bytes === 0 ? '正在准备下载' : phases[phase][0];
+  text('transfer-label', activeLabel);
+  text('transfer-size', `已下载 ${formatBytes(bytes)} / ${total > 0 ? formatBytes(total) : '总大小未知'}`);
+  if (total > 0) {
+    const percent = Math.floor(Math.min(1, bytes / total) * 100);
+    $('progress').value = percent;
+    text('percent', `${percent}%`);
+  } else {
+    $('progress').removeAttribute('value');
+    text('percent', '');
+  }
+}
+
+const updateSteps = Array.from($('update-steps').children);
+function renderUpdateSteps(phase, hasPackage, incremental) {
+  const states = {
+    idle: [], checking: ['running'], unavailable: ['done'], 'up-to-date': ['done'], available: ['done'],
+    downloading: ['done', 'running'], verifying: ['done', 'done', 'running'],
+    cancelling: ['done'], ready: ['done', 'done', 'done', 'running'], staged: ['done', 'done', 'done', 'running'],
+    error: [hasPackage ? 'done' : 'error', hasPackage ? 'error' : '']
+  };
+  text('step-download', incremental ? '下载增量' : hasPackage ? '下载 APK' : '下载更新');
+  text('step-apply', incremental ? '下次游玩时启用' : hasPackage ? '安装更新' : '启用更新');
+  const labels = { running: '进行中', done: '已完成', error: '失败' };
+  updateSteps.forEach((step, index) => {
+    const status = states[phase][index] || '';
+    step.dataset.status = status;
+    step.querySelector('small').textContent = labels[status] || '等待';
+    if (phase === 'ready' && index === 3) step.querySelector('small').textContent = '待确认';
+    if (phase === 'staged' && index === 3) step.querySelector('small').textContent = '待启动';
+  });
+}
+
+window.renderLauncher = function renderLauncher(state) {
+  const phase = Object.prototype.hasOwnProperty.call(phases, state.phase) ? state.phase : 'idle';
+  const [label, defaultMessage] = phases[phase];
+  const latestVersion = typeof state.latestVersion === 'string' ? state.latestVersion : '';
+  const notes = typeof state.notes === 'string' ? state.notes : '';
+  const total = Number.isFinite(state.total) ? Math.max(0, state.total) : 0;
+  const bytes = Number.isFinite(state.bytes) ? Math.max(0, state.bytes) : 0;
+  const gameStatus = typeof state.gameStatus === 'string' ? state.gameStatus : '';
+  const gameFailed = state.gameFailed === true;
+  const gameStarting = state.gameMode === 'local' || state.gameMode === 'cloud';
+  const incremental = state.incremental === true;
+  const applying = ['downloading', 'verifying', 'cancelling'].includes(phase);
+
+  text('game-status', gameStatus);
+  $('game-status').hidden = !gameStatus;
+  $('game-status').classList.toggle('error', gameFailed);
+  $('launch').disabled = gameStarting || applying;
+  $('launch-cloud').disabled = gameStarting || applying;
+  $('stop-game').hidden = !gameStarting;
+  text('launch-label', state.gameMode === 'local' ? '正在启动…' : '本地游玩');
+  text('cloud-label', state.gameMode === 'cloud' ? '正在连接…' : '服务器联机游玩');
+
+  for (const [name, fallback] of [['environment', '检测中'], ['files', '检测中'], ['service', '未启动']]) {
+    const value = typeof state[name] === 'string' && state[name] ? state[name] : fallback;
+    text(name, value);
+    text(`mini-${name}`, value);
+  }
+  for (const button of document.querySelectorAll('[data-command="health"]')) button.disabled = state.checkingHealth === true;
+  $('verify-game').disabled = state.verifying === true;
+  text('verify-game', state.verifying ? '正在校验…' : '开始版本验证');
+  text('verify-status', state.verifyStatus || '尚未执行完整校验');
+  text('diagnostic', state.diagnostic || '尚未发现启动异常。');
+  text('runtime-log', Array.isArray(state.logs) && state.logs.length ? state.logs.join('\n') : '等待启动…');
+
+  const installed = typeof state.version === 'string' && state.version ? state.version : '—';
+  text('app-version', installed === '—' ? 'v0.2.4' : `v${installed}`);
+  text('installed-version', installed);
+  text('latest-version', latestVersion || '—');
+  renderUpdateSteps(phase, !!latestVersion, incremental);
+  text('release-summary', latestVersion ? `${label} · ${latestVersion}` : label);
+  text('source-status', label);
+  $('source-status').classList.toggle('good', ['available', 'ready', 'staged', 'up-to-date'].includes(phase));
+  $('source-status').classList.toggle('error', phase === 'error');
+  text('sync-detail', typeof state.message === 'string' && state.message ? state.message : defaultMessage);
+  $('sync-detail').classList.toggle('error', phase === 'error');
+  $('package-size').hidden = total === 0;
+  text('total-size', formatBytes(total));
+  text('update-notes', notes);
+  $('update-notes-card').hidden = !notes.trim();
+  renderTransfer(phase, bytes, total);
+
+  const activeAction = document.activeElement;
+  const check = $('check-update');
+  const download = $('download-update');
+  const cancel = $('cancel-update');
+  const install = $('install-update');
+  check.hidden = !['idle', 'checking', 'unavailable', 'up-to-date', 'available', 'error'].includes(phase);
+  check.disabled = phase === 'checking';
+  check.classList.toggle('primary', phase !== 'available');
+  const checked = ['error', 'unavailable', 'up-to-date'].includes(phase);
+  text('check-label', phase === 'checking' ? '正在检查…' : checked ? '重新检查' : '检查更新');
+  download.hidden = phase !== 'available' && !(phase === 'error' && latestVersion);
+  download.disabled = gameStarting;
+  text('download-update', phase === 'error' ? '重新下载' : incremental ? '下载游戏增量' : '下载安装包');
+  cancel.hidden = !['downloading', 'verifying', 'cancelling'].includes(phase);
+  cancel.disabled = phase === 'cancelling';
+  text('cancel-update', phase === 'verifying' ? '取消更新' : phase === 'cancelling' ? '正在取消…' : '取消下载');
+  install.hidden = phase !== 'ready';
+  const actions = [download, install, cancel, check];
+  if (actions.includes(activeAction) && (activeAction.hidden || activeAction.disabled)) {
+    const next = actions.find(button => !button.hidden && !button.disabled);
+    (next || $('update')).focus({ preventScroll: true });
+  }
+};
+
+for (const [name, trigger] of [['support', 'show-support'], ['news', 'show-news']]) {
+  const dialog = $(name);
+  $(trigger).addEventListener('click', () => dialog.showModal());
+  $(`close-${name}`).addEventListener('click', () => dialog.close());
+}
+window.closeSupport = () => {
+  const dialog = document.querySelector('dialog[open]');
+  if (!dialog) return false;
+  dialog.close();
+  return true;
+};
+
+for (const button of document.querySelectorAll('[data-panel]')) {
+  button.addEventListener('click', () => activate(button.dataset.panel));
+}
+for (const [index, tab] of tabs.entries()) {
+  tab.addEventListener('keydown', event => {
+    const destinations = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 };
+    if (!Object.prototype.hasOwnProperty.call(destinations, event.key)) return;
+    event.preventDefault();
+    activate(tabs[(destinations[event.key] + tabs.length) % tabs.length].dataset.panel);
+  });
+}
+for (const button of document.querySelectorAll('[data-command]')) {
+  button.addEventListener('click', () => send(button.dataset.command));
+}
+send('ready');
+</script>
+</body>
+</html>

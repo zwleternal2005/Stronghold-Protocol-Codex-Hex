@@ -609,8 +609,7 @@ export class SkillRuntime {
     if (this.active && this.kind === 'ammo' && noAmmo) {
       // an extra attack that spends no bullet
     } else if (this.active && this.kind === 'ammo') {
-      this.ammoLeft--;
-      if (b._hooks.ammoUsed) b.emit('ammoUsed', { unit: this.unit, left: this.ammoLeft, skill: this });
+      this.useAmmo();
       if (this.ammoLeft <= 0) this.end('ammo');
     } else if (usedOverride && this.pending && !this.isTimed) {
       this.pending = false;
@@ -622,7 +621,8 @@ export class SkillRuntime {
   /**
    * End the active skill. onEnd runs while the skill's mods / range are still applied (end-of-skill effects — finishers,
    * bombardments — use the skill's stats and range; `active` is already false), then they are removed and `skillEnd`
-   * fires — neither when onEnd re-activated the skill (the new cast owns both).
+   * fires — neither when onEnd re-activated the skill (the new cast owns both). Its `ammoLeft` context field
+   * holds the remaining ammo at the end of the cast, prior to the counter reset.
    */
   end(reason = 'end') {
     if (!this.active || this.kind === 'passive' && reason !== 'death') return;
@@ -631,10 +631,11 @@ export class SkillRuntime {
     this.active = false;
     this.pending = false;
     this.timeLeft = 0;
+    const ammoLeft = this.ammoLeft;
     this.ammoLeft = 0;
     this.ammoMax = 0;
     const n = this.activations;
-    this._call('onEnd', { reason });
+    this._call('onEnd', { reason, ammoLeft });
     // onEnd started the next cast (耀骑士临光 S2 retreats on its duration end and 不屈 redeploys her inside that call; the
     // deploy-timed skill starts again, PR #109): that cast owns the mods and its events — a trailing skillEnd would make
     // listeners (骑士戒律) clear the new cast and the client would see the skill off while it runs
@@ -658,6 +659,32 @@ export class SkillRuntime {
   }
 
   // ---- helpers for content -------------------------------------------------------------------------------
+  /** Use one loaded bullet. The caller handles skill exhaustion after the hooks run. */
+  useAmmo() {
+    if (this.ammoLeft <= 0) return;
+    this.ammoLeft--;
+    this.emitAmmoUsed(this.ammoLeft);
+  }
+
+  /** Report an ammo use already applied by the caller, preserving the legacy event's `left`. */
+  emitAmmoUsed(left, count = 1) {
+    const b = this.battle;
+    if (b.hasHook('ammoUsed')) {
+      const ctx = b.emit('ammoUsed', { unit: this.unit, left, skill: this });
+      // Prevention still fires the legacy hook. A separate refill does not cancel a spend.
+      if (ctx.ammoPrevented) return;
+    }
+    this.emitAmmoSpent(count);
+  }
+
+  /** Report confirmed ammo consumed by a mechanic that has no legacy `ammoUsed` event. */
+  emitAmmoSpent(count) {
+    const b = this.battle;
+    if (count > 0 && Number.isFinite(count) && b.hasHook('ammoSpent')) {
+      b.emit('ammoSpent', { unit: this.unit, skill: this, count });
+    }
+  }
+
   // (non-finite arguments are ignored: a NaN timer/ammo count would keep the skill active forever)
   // (bullets added above the activation's most so far raise the bar's full mark: the bar drains one bullet at a time)
   addAmmo(n) {

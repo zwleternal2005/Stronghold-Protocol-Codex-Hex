@@ -6,6 +6,7 @@
 
 import { requiresTraitLayerAuthority } from '../operatorTraits.js';
 import { PHASE } from '../../../shared/constants.js';
+import { LONE_WOLF_CARD } from '../../../shared/hexCatalog.js';
 import { DeadBattle, syntheticResult, RESULT_GRACE_MS, HARD_CAP_SECONDS, HeadlessJob } from '../fields.js';
 import { buildBattleSpec, createBattleFromSpec } from '../../sim/spec.js';
 import { testSlice } from '../testTrace.js';
@@ -84,9 +85,10 @@ export class MatchClientCombat {
   /** The connected human who simulates a field: lowest seat among its players (normal: the owner). */
   _authorityFor(f, exclude = null) {
     // Layer-producing normal fields require the complete server simulation: the client may omit a temporary gain.
-    if ((f.kind === 'normal' && f.spec?.players?.some(p => p.hexDeepSeaEnabled === true || p.hexPicks?.includes('深海倾灭')))
+    if ((f.kind === 'normal' && f.spec?.players?.some(p => p.hexMods?.yanSeasons || p.hexMods?.lateranoTwins?.mask || p.hexDeepSeaEnabled === true || p.hexPicks?.includes('深海倾灭')))
       // 0.1.7：boss / hidden 也产层，交给服务端权威模拟（客户端结果不允许漏算临时层）
-      || (['normal', 'boss', 'hidden'].includes(f.kind) && f.spec?.flags?.layerGainsEnabled !== false)
+      || (['normal', 'boss', 'hidden'].includes(f.kind) && (f.spec?.flags?.layerGainsEnabled !== false
+        || (f.players.length === 1 && f.spec?.players?.some(p => p.hexPicks?.includes(LONE_WOLF_CARD) && !this.players.get(p.playerId)?.hexEffectState?.loneWolf?.transformed))))
       || (f.spec?.flags?.layerGainsEnabled !== false && f.spec?.flags?.bondLayerUncap === true)
       || requiresTraitLayerAuthority(f.spec, this.gd)) return null;
     let best = null;

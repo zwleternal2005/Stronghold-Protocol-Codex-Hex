@@ -10,7 +10,8 @@ import { hasTraitFor } from '../operatorTraits.js';
 import { pieceDir, parseDir, mergeTile } from '../board.js';
 import { MAX_OFFER_SLOTS } from './common.js';
 import { onMerge } from '../botEmotes.js';
-import { addHexDeepSea, applyHexMerge } from '../hexEffects.js';
+import { addHexDeepSea, applyHexMerge, hexLateranoTwinsState, hexYanSeasonsState } from '../hexEffects.js';
+import { LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_UNLOCK_AMMO, YAN_SEASONS_CHONGYUE_CHAR, YAN_SEASONS_CHONGYUE_ID } from '../../../shared/diy.js';
 
 /**
  * 精英化 keeps the sale price (the owner, 2026-11-14: 「精英化应该继承售价的」, DESIGN §37.209): the elite takes the highest
@@ -66,6 +67,19 @@ export class PlayerAcquire {
     // a DIY slot is only ever this player's own 自选 piece: a slot it has not filled has no body (甄选干员) to gain
     // A fixed lucky slot bypasses the draft ban, but nobody takes copies while the core group can still change.
     if (!rec || (rec.isDiy && !rec.diyFor) || this.m.bondChoiceOpen?.() || (!ignoreBan && this.m.chessExcluded(rec))) return null;
+    if (chessId === LATERANO_TWINS_ANGEL_ELITE_ID) return null;
+    if (chessId === LATERANO_TWINS_ANGEL_ID) {
+      const twins = hexLateranoTwinsState(this);
+      if (source !== 'lateranoTwins' || !twins || twins.angelGranted || twins.lemuenSpent < LATERANO_TWINS_UNLOCK_AMMO) return null;
+      twins.angelGranted = true;
+      fromPool = false;
+    }
+    if (chessId === YAN_SEASONS_CHONGYUE_ID) {
+      const seasons = hexYanSeasonsState(this);
+      if (source !== 'yanSeasons' || !seasons || seasons.granted) return null;
+      seasons.granted = true;
+      fromPool = false;
+    } else if (rec.charId === YAN_SEASONS_CHONGYUE_CHAR) return null;
     const base = this.gd.baseIdOf(chessId);
     const need = rec.isGolden ? this.gd.goldenCopies : 1;
     // the shared pool, or this player's stock of a slotted 自选 piece (player/diy.js poolOf)
@@ -82,7 +96,7 @@ export class PlayerAcquire {
     this.recompute();
     // [ASSUMED] Custom gain fires for the acquired copy, not the elite produced by a merge.
     // Silent setup acquisitions are still acquisitions; official gain behavior stays unchanged.
-    if (hasTraitFor(this.gd, rec.charId)) this.m.dispatch(this, 'onTraitGain', { piece, kind: 'chess', source });
+    if (!rec.noOperatorTrait && hasTraitFor(this.gd, rec.charId)) this.m.dispatch(this, 'onTraitGain', { piece, kind: 'chess', source });
     if (!silent) this.m.dispatch(this, 'onGain', { piece: owned, kind: 'chess', source });
     this.recompute();
     return owned;

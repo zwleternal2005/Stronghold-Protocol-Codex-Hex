@@ -5,6 +5,7 @@ import { diyPicks } from './diy.js';
 import { t, N_ } from '../../../../shared/i18n.js';
 import { grantedBondsByMorph } from '../../../../shared/plugins/rules.js';
 import { UNBANNABLE_BONDS } from '../../../../shared/constants.js';
+import { YAN_SEASONS_BOND, LATERANO_TWINS_BOND } from '../../../../shared/diy.js';
 
 
 // ---- bonds -------------------------------------------------------------------------------------------
@@ -44,8 +45,8 @@ export function sortBonds(bonds, getBond = () => null) {
  * @returns {B[]}
  */
 export function stripBondList(bonds, getBond = () => null) {
-  return sortBonds(bonds, getBond).filter((b) => (b.off ? b.count > 0 : b.active || b.count > 0
-    || (!getBond(b.bondId)?.noStack && b.layers > 0)));
+  return sortBonds(bonds, getBond).filter((b) => (b.off ? b.count > 0 : b.bondId === YAN_SEASONS_BOND
+    || b.bondId === LATERANO_TWINS_BOND || b.active || b.count > 0 || (!getBond(b.bondId)?.noStack && b.layers > 0)));
 }
 
 /**

@@ -1390,6 +1390,13 @@ function MatchScreen() {
       if (await actions.destroy(piece.uid)) { closeIt(); return true; }
       return false;
     }
+    if (piece.id === 'chess_hex_yan_seasons_chongyue') {
+      const confirmed = await confirmDialog({
+        title: t('出售重岳'), text: t('出售后，本局将无法激活暮冬。余、黍、夕仍可激活四时的前三档。'),
+        okText: t('确认出售'), cancelText: t('取消'), danger: true,
+      });
+      if (!confirmed) return false;
+    }
     if (await actions.sell(piece.uid)) { closeIt(); return true; }
     return false;
   }, []);
@@ -2303,6 +2310,9 @@ function MatchScreen() {
       ${resolved ? html`<${DetailPanel} detail=${resolved} snapHp=${snapHp} onClose=${() => { setDetail(null); setSel(null); }}
         bonds=${detailBonds} offBonds=${offBonds} loadout=${detailLoadout} ops=${priv?.ops ?? null} side=${dSide} shopOpen=${shopOpen} live=${liveStats} bondTimers=${bondTimers} voice=${true}
         morphMode=${morphMode} unequipAllowed=${unequipAllow}
+        yanSeasonsKills=${detailOwner === myId ? priv?.yanSeasons?.kills : null}
+        lateranoTwins=${detailOwner === myId ? priv?.lateranoTwins : null}
+        loneWolf=${detailOwner === myId ? priv?.loneWolf : null}
         onUnequip=${editable && unequipAllow ? (itemUid) => actions.unequip(itemUid) : null}
         onDestroy=${detailDestroy}
         onBond=${(id) => openBond(id, detailOwner, 'detail')} />` : null}

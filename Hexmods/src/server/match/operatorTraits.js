@@ -19,7 +19,7 @@ export function operatorTraitLayerAllowance(player, gd) {
     if (u.kind === 'token') continue;
     const base = gd.chess(u.chessId);
     const rec = u.standIn === true ? gd.standIn?.(u.chessId) : u.diy && base?.isDiy ? diyRecordOf(base, u.diy, gd.raw) : base;
-    if (!rec) continue;
+    if (!rec || rec.noOperatorTrait) continue;
     const ownBonds = pieceBonds({ chess: () => rec, item: id => gd.item(id), bond: id => gd.bond(id) },
       { id: u.chessId, items: (u.items ?? []).map(id => ({ id })) });
     const visit = node => {
@@ -63,12 +63,12 @@ export function dispatchOperatorTraits(dispatcher, ps, hook, ev) {
   for (const piece of pieces) {
     if (piece?.kind !== 'chess') continue;
     const rec = ps.gd.chess(piece.id);
-    if (!rec) continue;
+    if (!rec || rec.noOperatorTrait) continue;
     if (!holders.has(rec.charId) || rec.isGolden) holders.set(rec.charId, { piece, rec });
   }
   if (hook === 'onSold' && ev.piece?.kind === 'chess') {
     const rec = ps.gd.chess(ev.piece.id);
-    if (rec) holders.set(rec.charId, { piece: ev.piece, rec });
+    if (rec && !rec.noOperatorTrait) holders.set(rec.charId, { piece: ev.piece, rec });
   }
   for (const g of table) {
     const tr = g.operatorTrait, holder = holders.get(tr.charId);

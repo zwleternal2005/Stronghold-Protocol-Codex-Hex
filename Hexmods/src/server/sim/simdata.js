@@ -42,7 +42,10 @@
 import { resolveRecordLoadout, composeStats, composeTalents, loadoutRecord } from '../../shared/loadoutRecord.js';
 import { atPotential, isPotential, POTENTIAL_DEFAULT, cultivateMul } from '../../shared/potential.js';
 import { standInRecord } from '../../shared/standIn.js';
-import { diyRecordOf, diyTokenOwner } from '../../shared/diy.js';
+import {
+  diyRecordOf, diyTokenOwner, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord,
+  LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, lateranoTwinsAngelRecord,
+} from '../../shared/diy.js';
 import { normHitArea } from './body.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -577,7 +580,11 @@ export class DataSource {
     this._stage = new Map();
   }
 
-  rawChess(id) { return this.raw.chess[id] ?? this.fallback?.rawChess(id) ?? null; }
+  rawChess(id) {
+    if (id === YAN_SEASONS_CHONGYUE_ID) return yanSeasonsChongyueRecord(this);
+    if (id === LATERANO_TWINS_ANGEL_ID || id === LATERANO_TWINS_ANGEL_ELITE_ID) return lateranoTwinsAngelRecord(this, id === LATERANO_TWINS_ANGEL_ELITE_ID);
+    return this.raw.chess[id] ?? this.fallback?.rawChess(id) ?? null;
+  }
   rawEnemy(key) {
     return this.raw.enemies[key] ?? this.raw.enemies['enemy_' + key] ?? this.raw.enemies[String(key).replace(/^enemy_/, '')] ?? this.fallback?.rawEnemy(key) ?? null;
   }

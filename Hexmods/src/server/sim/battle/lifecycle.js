@@ -264,6 +264,7 @@ export class BattleLifecycle {
     const res = { time: Math.round(this.time * 1000) / 1000, reason: this.reason, perPlayer, killed: this.killed, total: this.total, resolved: this.resolved, errors: this.errorCount };
     if (this.unspawned && this.unspawned.length) res.unspawned = this.unspawned;
     if (this.sharedBoss) res.bossHpLeft = Math.max(0, this.sharedBoss.hp);
+    if (this._yanSeasons) res.yanSeasons = { kills: this._yanSeasons.kills };
     return res;
   }
 

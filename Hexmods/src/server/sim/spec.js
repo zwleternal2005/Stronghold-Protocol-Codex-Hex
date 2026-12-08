@@ -414,6 +414,7 @@ export function resultDigest(result) {
   if (Object.keys(deepSea).length) summary.push(Object.keys(deepSea).sort().map(pid => [pid,
     deepSea[pid].slice().sort((a, b) => a.uid - b.uid).map(e => [e.uid, !!e.egir, DEEP_SEA_STATS.map(k => e.stats?.[k] || 0)]),
   ]));
+  if (Number.isInteger(res.yanSeasons?.kills)) summary.push({ yanSeasons: res.yanSeasons.kills });
   const json = JSON.stringify(summary);
   let h = 2166136261;
   for (let i = 0; i < json.length; i++) { h ^= json.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -524,6 +525,9 @@ export function compactResult(res) {
   };
   const deepSea = compactDeepSeaGains(r.hexDeepSeaGains);
   if (Object.keys(deepSea).length) out.hexDeepSeaGains = deepSea;
+  if (Number.isInteger(r.yanSeasons?.kills) && r.yanSeasons.kills >= 0 && r.yanSeasons.kills <= 1e5) {
+    out.yanSeasons = { kills: r.yanSeasons.kills };
+  }
   if (Number.isFinite(r.resolved)) out.resolved = Math.max(0, Math.min(out.total, Math.trunc(r.resolved)));
   if (Array.isArray(r.unspawned) && r.unspawned.length) {
     out.unspawned = cap(r.unspawned, 400).filter((u) => u && isKey(u.enemyKey)).map((u) => ({

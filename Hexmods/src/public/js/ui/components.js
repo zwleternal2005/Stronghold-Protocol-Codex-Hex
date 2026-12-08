@@ -201,13 +201,13 @@ export function tierChipUrl(t) {
 }
 
 /**
- * Roman tier chip (I–VI): the official octagon sprite, or a CSS octagon in the official tier colours.
+ * Roman tier chip (I–VII): the official octagon sprite or a CSS octagon.
  * Golden = elite (精锐) variant (gold glow).
  * @param {{ tier: number, golden?: boolean, size?: 'sm'|'md'|'lg', class?: string }} props
  */
 export function TierChip({ tier, golden = false, size = 'md', class: cls, overlay = null, style = null }) {
-  const n = Math.max(1, Math.min(6, Number(tier) | 0 || 1));
-  const src = tierChipUrl(n);
+  const n = Math.max(1, Math.min(7, Number(tier) | 0 || 1));
+  const src = n <= 6 ? tierChipUrl(n) : null;
   const [bad, setBad] = useState(null);
   const img = !!src && bad !== src;
   return html`<span class=${cx('tier', `tier--${n}`, `tier--${size}`, golden && 'tier--golden', img && 'tier--img', cls)} style=${style} aria-label=${t('{tier}阶', { tier: n })}>

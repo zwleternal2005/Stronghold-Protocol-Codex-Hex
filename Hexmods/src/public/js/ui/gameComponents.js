@@ -178,7 +178,7 @@ export function UnitThumb({ kind = 'chess', id, golden, size = 'md', tier, showT
     name = e?.name || '';
   }
   const glyph = [...(name || '?')][0] || '?';
-  return html`<span class=${cx('uthumb', `uthumb--${size}`, `uthumb--${kind}`, golden && 'is-golden', dim && 'is-dim', t && `uthumb--t${Math.max(1, Math.min(6, t | 0))}`, cls)}
+  return html`<span class=${cx('uthumb', `uthumb--${size}`, `uthumb--${kind}`, golden && 'is-golden', dim && 'is-dim', t && `uthumb--t${Math.max(1, Math.min(7, t | 0))}`, cls)}
       title=${title ?? name}>
     <span class="uthumb__art">
       ${kind === 'chess'
@@ -193,10 +193,10 @@ export function UnitThumb({ kind = 'chess', id, golden, size = 'md', tier, showT
 }
 
 /** Square operator portrait with a bottom-left rarity badge; no cut corners. */
-export function SquareOperatorThumb({ id, rec = null, ownerId, dim = false, title }) {
+export function SquareOperatorThumb({ id, rec = null, ownerId, dim = false, title, tier: pieceTier }) {
   const chess = rec || data.lookup('chess', id);
   const name = title ?? chess?.name ?? '';
-  const tier = Math.max(1, Math.min(6, Number(chess?.tier) || 1));
+  const tier = Math.max(1, Math.min(7, Number(pieceTier ?? chess?.tier) || 1));
   const tierKey = `bondChar/img_chess_level_${tier}`;
   const manifest = data.get('assets');
   const standIn = rec && typeof rec.standInFor === 'string' && rec.standInFor;
@@ -206,7 +206,8 @@ export function SquareOperatorThumb({ id, rec = null, ownerId, dim = false, titl
       <${OperatorImage} m=${manifest} chess=${chess} ownerId=${ownerId}
         fallback=${html`<span class="square-op-thumb__glyph">${[...(name || '?')][0]}</span>`} />
     </span>
-    <${Img} class="square-op-thumb__tier" src=${uiUrl(manifest, tierKey)} fallback=${html`<span class="square-op-thumb__tier square-op-thumb__tier--text">${['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ'][tier - 1]}</span>`} />
+    ${tier === 7 ? html`<${TierChip} tier=${tier} size="sm" class="square-op-thumb__tier square-op-thumb__tier--seven" />`
+      : html`<${Img} class="square-op-thumb__tier" src=${uiUrl(manifest, tierKey)} fallback=${html`<span class="square-op-thumb__tier square-op-thumb__tier--text">${['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ'][tier - 1]}</span>`} />`}
     ${standIn ? html`<span class="square-op-thumb__standin" aria-hidden="true">${tr('替补')}</span>` : null}
   </span>`;
 }

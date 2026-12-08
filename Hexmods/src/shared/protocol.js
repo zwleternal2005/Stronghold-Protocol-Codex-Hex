@@ -93,6 +93,7 @@ export function isBattleResult(v) {
     && optional((x) => isInt(x, 0, 1e5))(v.resolved)
     && isMap(v.perPlayer, RESULT_LIMITS.players, isId, isPerPlayer) && Object.keys(v.perPlayer).length > 0
     && (v.hexDeepSeaGains === undefined || isMap(v.hexDeepSeaGains, RESULT_LIMITS.players, isId, isDeepSeaRows))
+    && (v.yanSeasons === undefined || (isPlain(v.yanSeasons) && Object.keys(v.yanSeasons).length === 1 && isInt(v.yanSeasons.kills, 0, 1e5)))
     && (v.unspawned === undefined || isList(v.unspawned, RESULT_LIMITS.unspawned, isUnspawned))
     && optional((x) => isInt(x, 0, 1e9))(v.errors) && optional((x) => isNum(x, 0, BIG))(v.bossHpLeft);
 }

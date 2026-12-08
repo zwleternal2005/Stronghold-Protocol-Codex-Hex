@@ -55,6 +55,7 @@ export class InPageSimHost {
   ownerOps(pid) {
     return (this.battle?.allyUnits || []).filter(u => u?.kind === 'op' && u.ownerId === pid && typeof u.defId === 'string').map(u => ({
       kind: 'op', ownerId: pid, defId: u.defId,
+      ...(Number.isInteger(u.def?.tier) ? { tier: u.def.tier } : {}),
       ...(u.items?.length ? { items: [...u.items] } : {}),
       ...(u.def?.standInFor ? { standInFor: u.def.standInFor } : {}),
       ...(u.def?.diyFor && u.def.loadout?.diy ? { diy: { ...u.def.loadout.diy } } : {}),

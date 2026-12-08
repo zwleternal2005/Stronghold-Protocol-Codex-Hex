@@ -199,7 +199,7 @@ export class PlayerBasics {
    * @returns {{ potential: number, cultivate: number } | null}
    */
   cultivationFor(chessRecord) {
-    if (!chessRecord || this.fieldsStandIn(chessRecord)) return null;
+    if (!chessRecord || chessRecord.fixedCultivation || this.fieldsStandIn(chessRecord)) return null;
     const rec = chessRecord.isDiy && typeof chessRecord.chessId === 'string' ? this.gd.chess(chessRecord.chessId) || chessRecord : chessRecord;
     return cultivationOf(rec, this.ops);
   }

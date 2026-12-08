@@ -193,6 +193,7 @@ export function ownerBoard(field, ownerId, extra = null) {
     const p = Array.isArray(u.items) && u.items.length ? { kind: 'chess', id: u.defId, items: u.items.filter((x) => typeof x === 'string') } : { kind: 'chess', id: u.defId };
     // 0.2.0 自选编队: a DIY slot's unit names its operator (UnitInfo diy) — the popup counts it for that operator's bonds
     if (isObj(u.diy) && typeof u.diy.charId === 'string') p.diy = u.diy;
+    if (Number.isInteger(u.tier)) p.tier = u.tier;
     // 0.2.0 补位: a unit fighting as its stand-in says so (UnitInfo standInFor) — the popup draws that member as the stand-in
     if (typeof u.standInFor === 'string' && u.standInFor) p.standInFor = u.standInFor;
     out[u.area === 'hand' ? 'hand' : u.area === 'temp' ? 'temp' : 'board'].push(p);

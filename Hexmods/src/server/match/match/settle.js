@@ -10,7 +10,7 @@ import { FLOW_TICKER_PRIORITY, DELAYS, applyTempLayers, commitBattleLayerGains }
 import { msg } from '../../../shared/i18n.js';
 import { onSettle, resetRoundCounters } from '../botEmotes.js';
 import { creditedKillsOf } from '../../sim/spec.js';
-import { settleHexCrown } from '../hexEffects.js';
+import { settleHexCrown, settleHexLateranoTwins } from '../hexEffects.js';
 import { endlessKindAt, advanceEndless } from '../endless.js';
 
 export class MatchSettle {
@@ -41,7 +41,7 @@ export class MatchSettle {
       const r = this.lastResults.get(ps.playerId) || { leaked: [], perfect: true, coins: 0, layerGains: {}, killed: 0, damageDealt: 0 };
       const counted = (r.leaked || []).filter((l) => l && l.counted !== false).length;
       let loss = uniteRan && plan.leakers.includes(ps) ? Math.min(cap, survivors.get(ps.playerId) || 0) : Math.min(cap, counted);
-      // 名刀司命！：本局首次普通战斗结算扣血将淘汰时，改为保留 1 点玩家生命；下个休整期补发 12 资金与 2 次刷新
+      // 名刀司命！：本局首次普通战斗结算扣血将淘汰时，改为保留 1 点玩家生命；下个休整期补发 12 资金与 2 次免费幸运刷新
       if (loss > 0 && !uniteRan && ps.lp - loss <= 0) {
         const s = (ps.hexEffectState ||= {});
         const ls = s.lastStand;
@@ -89,6 +89,7 @@ export class MatchSettle {
       // Preserve the own-battle pool through SETTLE. Conversion runs when the next prep actually opens.
       applyTempLayers(this.gd, ps, r);
       this.dispatch(ps, 'onBattleResult', { result: r, lpLoss: loss, perfect: counted === 0 && r.perfect !== false, unite: uniteResult || null });
+      if (ps.lp > 0) settleHexLateranoTwins(ps);
       ps.recompute();
     }
     this.eliminateBroken();

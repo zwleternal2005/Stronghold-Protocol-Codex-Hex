@@ -91,8 +91,10 @@ export const COLORS = Object.freeze({
   shield: 0xdfe8ff,
 });
 
-/** Chess tier accents (theme.css --tier-1…6) and rarity-ish frames for enemies. */
-export const TIER_COLORS = Object.freeze([0x9aa5a0, 0x9aa5a0, 0x7fd37a, 0x52b6ff, 0xb98cff, 0xffc600, 0xff6b3d]);
+/** Chess tier accents and rarity-ish frames for enemies. */
+export const TIER_COLORS = Object.freeze([0x9aa5a0, 0x9aa5a0, 0x7fd37a, 0x52b6ff, 0xb98cff, 0xffc600, 0xff6b3d, 0xb98cff]);
+// Temporary tier VII palette for the canvas renderer. See theme.css for the DOM colors.
+export const TIER_SEVEN_CHIP = Object.freeze({ gold: '#f7d977', purple: '#35204f' });
 export const ENEMY_FRAME = Object.freeze({ normal: 0xc84a3c, elite: 0xff7a33, boss: 0xff2d55 });
 
 /**

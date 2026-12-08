@@ -16,7 +16,7 @@
 // opens on the team page. The stats page re-views a stored match with ResultView.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from '../../vendor/hooks.module.js';
-import { html, Icon, DifficultyIcon, Spinner } from '../ui/components.js';
+import { html, Icon, DifficultyIcon, Spinner, roman } from '../ui/components.js';
 import { OperatorImage, useGameData, Img, Sprite, PromotionIcon, PlayerAvatar, BondGlyph, BandIcon } from '../ui/gameComponents.js';
 import { normalizeResult, diyRecordFor, cardStandIn, standInForText } from '../ui/gameLogic.js';
 import { data } from '../data.js';
@@ -37,7 +37,6 @@ import { t } from '../../../shared/i18n.js';
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 const pad2 = (n) => String(Math.max(0, Math.trunc(n) || 0)).padStart(2, '0');
 const int = (v) => Math.max(0, Math.round(Number(v) || 0));
-const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
 /** A stage position (1920×1080 design pixels) as rem (1rem = 100px). */
 const at = (x, y) => `left:${x / 100}rem;top:${y / 100}rem`;
 
@@ -344,7 +343,7 @@ function unitView(u, gd) {
   const dr = u.diy && chess ? diyRecordFor(chess, u.diy, { chess: data.get('chess'), backups: data.get('backups') }) : null;
   const si = !dr && chess ? cardStandIn(chess, { unit: u, backups: gd.backups }) : null;
   const rec = dr || si || chess;
-  const tier = Math.max(0, Math.min(6, Number(u.tier) || Number(rec?.tier) || 0));
+  const tier = Math.max(0, Math.min(7, Number(u.tier) || Number(rec?.tier) || 0));
   return {
     rec,
     si,
@@ -370,7 +369,7 @@ export function OpCard({ u, gd, i, ownerId }) {
   return html`<div class=${cx('sop', v.tier && `sop--t${v.tier}`, v.golden && 'is-golden')} style=${`--i:${i}`} title=${v.title}>
     <span class="sop__art"><${OperatorImage} m=${gd.m} chess=${v.rec} ownerId=${ownerId} skin=${u.skin} portrait avatarFallback portraitClass="is-portrait" avatarClass="is-avatar" fallback=${html`<span class="sop__glyph">${[...(v.name || '?')][0]}</span>`} /></span>
     <${Sprite} k="settle/operator_frame" class="sop__frame" />
-    ${v.tier ? html`<b class="sop__tier">${ROMAN[v.tier]}</b>` : null}
+    ${v.tier ? html`<b class="sop__tier">${roman(v.tier)}</b>` : null}
     <span class="sop__lv"><${Sprite} k="settle/operator_lv_bg" class="sop__lvbg" /><${PromotionIcon} m=${gd.m} phase=${lv.phase} class="selite" /><b class="num">${lv.level}</b></span>
     ${v.si ? html`<span class="sop__si" data-standin=${v.si.charId}>${t('替补')}</span>` : null}
     <span class="sop__slots">${[0, 1].map((k) => {

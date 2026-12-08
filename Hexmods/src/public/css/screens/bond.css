@@ -356,6 +356,10 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 }
 .bond.is-sprite.is-active:not(.is-disabled) .bond__core::before { background-color: var(--mint-400); }
 .bond.is-sprite .bond__core > .bond__icon, .bond.is-sprite .bond__core > .bond__glyph { position: relative; }
+.bond.is-sprite.bond--yan-seasons .bond__disc::before,
+.bond.is-sprite.bond--yan-seasons .bond__core::before { display: none; }
+.bond.is-sprite.bond--yan-seasons .bond__core .bond__icon { width: 100%; height: 100%; filter: none; }
+.bond.is-sprite.bond--laterano-twins .bond__core .bond__icon { filter: none; }
 
 /* Fielded members glow; elite portraits retain their existing gold border. */
 .bpop__member.is-on .square-op-thumb__art { border-color: var(--mint-400); box-shadow: 0 0 .1rem rgba(23, 249, 183, .45); box-shadow: 0 0 .1rem color-mix(in srgb, var(--mint-glow) 45%, transparent); }

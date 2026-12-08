@@ -52,17 +52,15 @@ function angel2(bb, chess, def) {
       ammo: Math.max(1, Math.floor(num(bb['attack@trigger_time'], 8))),
       attack: { atkScale: num(bb['attack@atk_scale'], 1) },
       targeting: { priority: 'fly' },
-      onAttack({ unit, skill }) { unit.mem.angelLeft = skill.ammoLeft - 1; },
-      onEnd({ battle, unit, skill, reason }) {
-        const left = Math.max(0, Math.floor(num(unit.mem.angelLeft)));
-        unit.mem.angelLeft = 0;
+      onEnd({ battle, unit, skill, reason, ammoLeft }) {
+        const left = Math.max(0, Math.floor(ammoLeft));
         if (reason !== 'stopped' || !unit.alive || !left) return;
         for (let i = 0; i < left; i++) {
           const c = battle.enemiesInKeys(unit.rangeKeys, unit, ANY);
           const e = battle.rng.pick(c);
           if (!e) break;
           battle.dealDamage(unit, e, { amount: unit.s.atk * num(bb['attack@atk_scale'], 1), type: 'phys', isAttack: true, isSkill: true, tags: ['skill', 'volley'] });
-          battle.emit('ammoUsed', { unit, left: left - i - 1, skill });
+          skill.emitAmmoUsed(left - i - 1);
         }
       },
     },
@@ -94,20 +92,14 @@ function angel2(bb, chess, def) {
           battle.fx('appear', { x: col, y: r, id: a.id, src: unit.id });
         }
       },
-      onAttack({ battle, unit, skill }) { // bullets 2..5 of the 5 连击 (the engine spends the 1st)
-        for (let i = 1; i < perAttack && skill.ammoLeft > 1; i++) {
-          skill.ammoLeft--;
-          battle.emit('ammoUsed', { unit, left: skill.ammoLeft, skill });
-        }
+      onAttack({ skill }) { // bullets 2..5 of the 5 连击 (the engine spends the 1st)
+        for (let i = 1; i < perAttack && skill.ammoLeft > 1; i++) skill.useAmmo();
       },
     },
   };
   return {
     skills,
     install(battle, unit) {
-      if (sid === 'skchr_angel2_1') { // bullets loaded at the start (after every skillStart ammo bonus: 逃犯引渡手续 …)
-        battle.on('skillStart', ({ unit: u, skill }) => { if (u === unit) unit.mem.angelLeft = skill.ammoLeft; }, { owner: unit, priority: -500 });
-      }
       if (sid !== 'skchr_angel2_3') return;
       // "部署后获得投递坐标": one coordinate per deployment, placed (the player's choice in the original) on a ground tile
       // of her range on the enemy path next to the first enemy that enters her range (at the latest when S3 starts)

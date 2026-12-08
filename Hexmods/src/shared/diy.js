@@ -53,8 +53,8 @@ export function isDiyModule(mod) {
  * @typedef {{ charId: string, skillIndex?: number|null, uniEquipId?: string|null }} DiyPick a 自选 pick: the operator,
  *   its skill index (0-based; a prototype's is its locked one) and module (uniEquipId; null / absent / 'none' = none)
  * @typedef {{ charId: string, skillIndex: number, uniEquipId: string|null }} DiyLoadout a checked, complete pick
- * @typedef {{ chess?: Record<string, any>|null, backups?: any, rawChess?: (id: string) => any, rawBackups?: () => any }} DiyData
- *   the game data — `{ chess, backups }` (data/chess.json, data/backups.json) or a sim DataSource (`rawChess(id)`,
+ * @typedef {{ chess?: Record<string, any>|null, backups?: any, config?: { version?: { id?: string } }, rawChess?: (id: string) => any, rawBackups?: () => any }} DiyData
+ *   the game data — `{ chess, backups, config }` (config identifies the season) or a sim DataSource (`rawChess(id)`,
  *   `rawBackups()`)
  * @typedef {Iterable<string>|((charId: string) => boolean)|null|undefined} Kitted the charIds with a kit, or a predicate
  */
@@ -62,6 +62,82 @@ export function isDiyModule(mod) {
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const own = (o, k) => isObj(o) && Object.prototype.hasOwnProperty.call(o, k);
+
+export const YAN_SEASONS_CARD = '斑斓炎之四时';
+export const YAN_SEASONS_BOND = 'yanSeasons';
+export const YAN_SEASONS_CHONGYUE_ID = 'chess_hex_yan_seasons_chongyue';
+export const YAN_SEASONS_CHONGYUE_CHAR = 'char_2024_chyue';
+export const YAN_SEASONS_WANG_BAND = 'band_yan2';
+
+const YAN_SEASONS_STATUS = Object.freeze({ phase: 2, level: 60, skillLevel: 7, equipLevel: 1 });
+const YAN_SEASONS_RECORDS = new WeakMap();
+
+/** Compose the exclusive elite from its backup without adding it to any stock table. */
+export function yanSeasonsChongyueRecord(data) {
+  const backups = backupsOf(data);
+  if (!backups) return null;
+  if (YAN_SEASONS_RECORDS.has(backups)) return YAN_SEASONS_RECORDS.get(backups);
+  const unit = backups.units?.[YAN_SEASONS_CHONGYUE_CHAR];
+  const identity = {
+    chessId: YAN_SEASONS_CHONGYUE_ID, baseId: YAN_SEASONS_CHONGYUE_ID,
+    tier: 3, isGolden: true, isDiy: false, isHidden: true, visible: false,
+    hideInShop: true, shopExcluded: true, sellPrice: 1, status: YAN_SEASONS_STATUS,
+  };
+  const form = unitForm(backups, YAN_SEASONS_CHONGYUE_CHAR, YAN_SEASONS_STATUS);
+  const rec = composeUnitRecord(identity, unit, form, { skillIndex: 2, bonds: ['yanShip'] });
+  const result = rec?.skill ? { ...rec, skills: rec.skills.filter(skill => skill.index === 2), modules: [] } : null;
+  YAN_SEASONS_RECORDS.set(backups, result);
+  return result;
+}
+
+export const LATERANO_TWINS_CARD = '拉特兰双星';
+export const LATERANO_TWINS_BOND = 'lateranoTwins';
+export const LATERANO_TWINS_VERSION = 'act3autochess@V3_1_1';
+export const LATERANO_TWINS_LEMUEN_CHAR = 'char_4193_lemuen';
+export const LATERANO_TWINS_ANGEL_CHAR = 'char_1041_angel2';
+export const LATERANO_TWINS_ANGEL_ID = 'chess_hex_laterano_twins_angel';
+export const LATERANO_TWINS_ANGEL_ELITE_ID = 'chess_hex_laterano_twins_angel_b';
+export const LATERANO_TWINS_UNLOCK_AMMO = 66;
+export const LATERANO_TWINS_ELITE_AMMO = 120;
+export const LATERANO_TWINS_LUCKY_AMMO = 66;
+const LATERANO_TWINS_ANGEL_RECORDS = new WeakMap();
+const LATERANO_TWINS_BOND_RECORD = Object.freeze({
+  id: LATERANO_TWINS_BOND, bondId: LATERANO_TWINS_BOND, name: LATERANO_TWINS_CARD,
+  thresholds: Object.freeze([1, 2]), members: Object.freeze(['chess_char_6_18_a', LATERANO_TWINS_ANGEL_ID]),
+});
+
+export function lateranoTwinsBondRecord() { return LATERANO_TWINS_BOND_RECORD; }
+
+/** A unique hidden tier-VII unit, upgraded only by the hex. No recipe, shop stock, or loadout choices. */
+export function lateranoTwinsAngelRecord(data, elite = false) {
+  const backups = backupsOf(data);
+  if (!backups) return null;
+  let records = LATERANO_TWINS_ANGEL_RECORDS.get(backups);
+  if (!records) {
+    records = [false, true].map(isGolden => {
+      const status = isGolden ? { phase: 2, level: 60, skillLevel: 7, equipLevel: 3 }
+        : { phase: 2, level: 1, skillLevel: 4, equipLevel: 0 };
+      const identity = {
+        chessId: isGolden ? LATERANO_TWINS_ANGEL_ELITE_ID : LATERANO_TWINS_ANGEL_ID,
+        baseId: LATERANO_TWINS_ANGEL_ID, tier: 7, isGolden, isDiy: false, isHidden: true, visible: false,
+        chessType: 'PRESET', sellPrice: 1, status,
+      };
+      const unit = backups.units?.[LATERANO_TWINS_ANGEL_CHAR];
+      const form = unitForm(backups, LATERANO_TWINS_ANGEL_CHAR, status);
+      const rec = composeUnitRecord(identity, unit, form,
+        { skillIndex: 2, bonds: [LATERANO_TWINS_BOND, 'preciShip', 'skillfulShip'] });
+      return rec?.skill ? {
+        ...rec, skills: rec.skills.filter(skill => skill.index === 2), modules: [], trait: null, traitBase: null,
+        kitRef: 'chess_char_6_13_a', hideInShop: true, shopExcluded: true, noOperatorTrait: true, fixedCultivation: true,
+      } : null;
+    });
+    LATERANO_TWINS_ANGEL_RECORDS.set(backups, records);
+  }
+  return records[elite ? 1 : 0];
+}
+
+const hiddenDiyChar = (id, data) => id === YAN_SEASONS_CHONGYUE_CHAR
+  || (id === LATERANO_TWINS_ANGEL_CHAR && data?.config?.version?.id === LATERANO_TWINS_VERSION);
 
 /** data/backups.json of `data`, or null. @param {DiyData|null|undefined} data */
 function backupsOf(data) {
@@ -144,7 +220,8 @@ export function diyPool(tier, { data, kitted = null } = { data: null }) {
   const diy = diyOf(data);
   if (!diy || !DIY_TIERS.includes(tier)) return [];
   const ok = kittedTest(kitted);
-  return [...new Set([...(diy.prototypes?.[tier] ?? []), ...(diy.ownedPool ?? [])])].filter(ok);
+  return [...new Set([...(diy.prototypes?.[tier] ?? []), ...(diy.ownedPool ?? [])])]
+    .filter(id => !hiddenDiyChar(id, data) && ok(id));
 }
 
 /**
@@ -163,7 +240,7 @@ export function checkDiyPick(slotId, pick, data) {
   const { charId } = pick;
   const diy = diyOf(data);
   const proto = isPrototypePick(data, slot.tier, charId);
-  if (!proto && !(diy.ownedPool ?? []).includes(charId)) return { error: `${charId} is not a tier-${slot.tier} 自选 pick` }; // i18n-ignore: developer detail
+  if (hiddenDiyChar(charId, data) || (!proto && !(diy.ownedPool ?? []).includes(charId))) return { error: `${charId} is not a tier-${slot.tier} 自选 pick` }; // i18n-ignore: developer detail
   const want = pick.skillIndex ?? null;
   const wantMod = pick.uniEquipId === undefined || pick.uniEquipId === 'none' ? null : pick.uniEquipId;
   if (want !== null && !(Number.isInteger(want) && want >= 0 && want <= 9)) return { error: `${charId}: bad skill index ${want}` };

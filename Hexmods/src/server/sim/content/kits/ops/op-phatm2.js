@@ -48,7 +48,7 @@
 //   (持续伤害, not dodgeable) — her ATK when it was deployed ("缓存攻击力"), credited to her (无来源 once she left).
 // - S3 空剧场 (MANUAL, ACTIVE_RANGE on y-8, 30 s): range y-8, ATK +atk, an enemy not in a burst first; every enemy she gives
 //   神经损伤 meanwhile (a real gauge gain) takes ep_damage_ratio × her ATK 神经损伤 0.1 s later and every `interval` s after
-//   until it is in a burst (any element) or the skill ends; enemies of her range in a 神经损伤 爆发冷却 recover
+//   until its 神经损伤 gauge is locked or the skill ends; enemies of her range in a 神经损伤 爆发冷却 recover
 //   talent@ep_break_recover_speed (+50 %) faster (the cooldown runs 1.5×); an enemy of her range whose 神经损伤 bursts gets a
 //   迷狂牢笼 on its ground tile (a low tile with no unit on it; an existing 牢笼 there is refreshed instead). At its start every
 //   enemy of her range already in an element burst sets T1's splash off around it once and, in a 神经损伤 burst, gets a 牢笼
@@ -360,19 +360,19 @@ export default {
           });
         });
         if (unit.skill?.id !== S3) return;
-        // 空剧场: her 神经损伤 starts the per-second 神经损伤 (until a burst); a 神经损伤 burst in her range: a 牢笼
+        // 空剧场: her 神经损伤 starts the per-second 神经损伤 (until its gauge is locked); a 神经损伤 burst in range spawns a 牢笼
         battle.on('damaged', (c) => {
           const e = c.target;
           if (!skillOn(unit, S3) || c.source !== unit || c.type !== 'element' || c.dmg?.element !== 'neural' || !(c.amount > 0)) return;
-          if (!e || e.side !== 'enemy' || !e.alive || e.findBuff(s3DotKey(unit)) || burstLocked(e)) return;
+          if (!e || e.side !== 'enemy' || !e.alive || e.findBuff(s3DotKey(unit)) || burstLocked(e, 'neural', battle)) return;
           battle.addBuff(e, {
             key: s3DotKey(unit), source: unit, tags: ['skill'], data: { next: battle.time + IV },
             onTick: ({ battle: b, unit: tgt, buff }) => {
-              if (burstLocked(tgt)) { b.removeBuff(tgt, buff); return; }
+              if (burstLocked(tgt, 'neural', b)) { b.removeBuff(tgt, buff); return; }
               if (b.time + 1e-9 < buff.data.next) return;
               buff.data = { next: buff.data.next + s3Iv };
               elementDmg(b, unit, tgt, 'neural', unit.s.atk * s3Ratio, ['skill', 'dot', 'phatm2:theatre']);
-              if (tgt.alive && burstLocked(tgt)) b.removeBuff(tgt, buff);
+              if (tgt.alive && burstLocked(tgt, 'neural', b)) b.removeBuff(tgt, buff);
             },
           });
         }, { owner: unit });

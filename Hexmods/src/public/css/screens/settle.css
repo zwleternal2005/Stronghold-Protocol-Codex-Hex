@@ -198,6 +198,8 @@ i.smedal__check.is-miss { border-color: #8a908e; color: #c4cac8; }
 .sop--t4 { --tc: #39b8f2; }
 .sop--t5 .sop__tier { background: #ffc81e; border-color: #ffc81e; color: #241a00; }
 .sop--t6 .sop__tier { background: #ff8a1d; border-color: #ff8a1d; color: #fff; }
+.sop--t7 .sop__tier { background: var(--tier-7-purple); border-color: var(--tier-7-gold); color: var(--tier-7-gold); }
+.sop--t7::after { content: ''; position: absolute; inset: 0; z-index: 1; border: 2px solid var(--tier-7-gold); outline: 1px solid var(--tier-7); pointer-events: none; }
 .sop__lv { position: absolute; z-index: 2; isolation: isolate; left: -.2rem; top: .48rem; width: .42rem; height: .82rem; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .02rem;
   border-radius: .21rem; background: #2a2f2e; color: #c9cfcd; }
 .sop__lvbg { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: fill; }

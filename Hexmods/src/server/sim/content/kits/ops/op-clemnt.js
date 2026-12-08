@@ -157,8 +157,7 @@ export default {
             canDodge: false, isSkill: true, tags: ['skill', 'clemnt:bomb'] });
         }
       }, { owner: unit, holdsBattle: true });
-      skill.ammoLeft--;
-      battle.emit('ammoUsed', { unit, left: skill.ammoLeft, skill });
+      skill.useAmmo();
       return true;
     };
     return {

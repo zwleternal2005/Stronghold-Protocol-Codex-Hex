@@ -340,6 +340,25 @@
 .scard.scard--reg .scard__diy,
 .scard.scard--reg .scard__mergetag { top: .4rem; }
 
+/* Tier VII / A 金边紫丝: keep operator, offer, and hit-area geometry independent of the frame. */
+.scard.scard--reg.scard--t7 {
+  background: radial-gradient(ellipse at 82% 25%, #543477, #2b1d3d 58%, #130e1d);
+  border-color: #e5b65d;
+}
+.scard.scard--reg.scard--t7 .scard__tier7-frame {
+  position: absolute; inset: .025rem; z-index: 5; pointer-events: none;
+  border: .015rem solid #e5b65d; border-top-color: #ffe3a2;
+  box-shadow: 0 0 .08rem #b773e54d;
+}
+.scard.scard--reg.scard--t7 .scard__tier7-frame::after {
+  content: ''; position: absolute; inset: .022rem;
+  border: .01rem solid #a477dc; box-shadow: inset 0 0 .04rem #bc81ef4c;
+}
+.scard.scard--reg.scard--t7 .scard__tierbox { top: .08rem; left: .075rem; z-index: 6; }
+.scard.scard--reg.scard--t7 .scard__tierbox .tier { color: #ffdf91; }
+.scard.scard--reg.scard--t7 .scard__tierbox .tier::after { content: none; }
+.scard.scard--reg.scard--t7 .scard__namebar { background: linear-gradient(90deg, #211229, #3f235dba, transparent); }
+
 /* Character card: coin badge on top, portrait, 收起. No 「目前资金」 label. The plate (`--reg-char`) is drawn on the card's
    box; a pack whose plate is a cut-out puts its backdrop under it (`--reg-char-back*`, ui/regHud.js regChromeStyle: 可露希尔's
    bg_open, §37.235) instead of our dark green, which its transparent parts used to show. `--fw` / `--fh` are the box; the
@@ -472,5 +491,5 @@
    58-unit disc); the active glyph is light on the pack's disc, as the theme previews show */
 .gm__bonds--pf .bond__core { background: var(--pf-bond-off) center / 129% 129% no-repeat; box-shadow: none; }
 .gm__bonds--pf .bond.is-active .bond__core { background: var(--pf-bond-on) center / 129% 129% no-repeat; box-shadow: none; }
-.gm__bonds--pf .bond.is-active .bond__icon { filter: brightness(0) invert(1); }
+.gm__bonds--pf .bond.is-active:not(.bond--laterano-twins) .bond__icon { filter: brightness(0) invert(1); }
 .gm__bonds--pf .bond.is-active .bond__glyph { color: #fff; }

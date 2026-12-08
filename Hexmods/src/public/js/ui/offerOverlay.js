@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from '../../vendor/hooks.module.js';
 import { html, Icon, Countdown, Button } from './components.js';
 import { GIcon } from './gameComponents.js';
 import { spTap } from './choiceOverlay.js';
-import { HexIcon, hexIsMythic, hexIsLucky, hexEggOf, hexEffectText } from './hexIcon.js';
+import { HexIcon, hexIsMythic, hexPresentationClass, hexIsLucky, hexEggOf, hexEffectText } from './hexIcon.js';
 import { t } from '../../../shared/i18n.js';
 
 export const offerSeat = (offer, myId) => offer?.seats?.find(s => s.playerId === myId) || null;
@@ -175,7 +175,7 @@ export function HexDraftView({ offer, myId, readOnly = false, busy = null, armed
             const mythic = hexIsMythic(card.name);
             const lucky = hexIsLucky(card.name);
             const egg = hexEggOf(card.name);
-            return html`<article class=${`hexd-card ${mythic ? 'hexd-card--mythic hex-mythic' : ''} ${lucky ? 'hex-lucky' : ''} ${egg ? `hexd-card--${egg.variant}` : ''} ${pickable ? 'is-pickable' : ''} ${isArmed ? 'is-armed' : ''}`} key=${card.idx}>
+            return html`<article class=${`hexd-card${hexPresentationClass(card.name)} ${mythic ? 'hexd-card--mythic' : ''} ${egg ? `hexd-card--${egg.variant}` : ''} ${pickable ? 'is-pickable' : ''} ${isArmed ? 'is-armed' : ''}`} key=${card.idx}>
               ${mythic ? html`<div class="hexd-card__abyss" aria-hidden="true"><span class="hexd-card__sigil"></span><span class="hexd-card__sweep"></span></div>` : null}
               ${lucky ? html`<div class="hexd-card__luckyaura" aria-hidden="true"></div>` : null}
               <header class="hexd-card__head">

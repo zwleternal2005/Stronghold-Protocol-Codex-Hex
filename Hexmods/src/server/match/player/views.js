@@ -4,7 +4,7 @@
 // the player state).
 
 import { itemProgress } from '../itemProgress.js';
-import { hexDeepSeaState, luckyRefreshStatus } from '../hexEffects.js';
+import { hexDeepSeaState, hexLateranoTwinsBondView, hexLateranoTwinsView, hexYanSeasonsBondView, hexYanSeasonsState, luckyRefreshStatus, yanSeasonsPromotedTier } from '../hexEffects.js';
 import { itemShowTags, garrisonShowTags } from '../showTags.js';
 import { PHASE } from '../../../shared/constants.js';
 import { boardOrder, pieceDir } from '../board.js';
@@ -42,7 +42,7 @@ export class PlayerViews {
       kind: p.kind,
       id: p.id,
       golden: !!(rec && rec.isGolden),
-      tier: rec && Number.isInteger(rec.tier) ? rec.tier : null,
+      tier: yanSeasonsPromotedTier(p) ?? (rec && Number.isInteger(rec.tier) ? rec.tier : null),
       items: p.kind === 'chess' ? (p.items || []).map((it) => ({ uid: it.uid, id: it.id, ...this._itemProgressView(it) })) : [],
       ...(p.kind === 'item' ? this._itemProgressView(p) : {}),
       // the live numbers of the record's {showtag_value_N} texts (§37.201, showTags.js) — only 规程 records carry them
@@ -118,6 +118,8 @@ export class PlayerViews {
     for (const { r, c, piece } of boardOrder(this.board)) board.push(this.pieceView(piece, [r, c]));
     // a boss round's prep: the partner's board on its half of the boss field (Match.bossMateView, item 51)
     const bossMate = typeof this.m.bossMateView === 'function' ? this.m.bossMateView(this) : null;
+    const yanSeasons = hexYanSeasonsState(this);
+    const lateranoTwins = hexLateranoTwinsView(this);
     return {
       t: 'm.private',
       playerId: this.playerId,
@@ -180,7 +182,10 @@ export class PlayerViews {
       deployCap: this.deployCap,
       deployCount: this.deployCount,
       // + the mode-off bonds it has members of (`off: true`, the strip's grey 本局禁用 discs — bondsMeta.offBondCounts)
-      bonds: bondList(this.gd, this.bondsView(), { full: true, tempLayers: this.tempLayers, off: offBondCounts(this.gd, this), effectOverrides: commandBondOverrides(this) }),
+      bonds: hexLateranoTwinsBondView(this, hexYanSeasonsBondView(this, bondList(this.gd, this.bondsView(), { full: true, tempLayers: this.tempLayers, off: offBondCounts(this.gd, this), effectOverrides: commandBondOverrides(this) })), lateranoTwins),
+      ...(lateranoTwins ? { lateranoTwins } : {}),
+      ...(yanSeasons ? { yanSeasons: { kills: yanSeasons.kills } } : {}),
+      ...(this.hexEffectState?.loneWolf ? { loneWolf: { damage: this.hexEffectState.loneWolf.damage } } : {}),
       // 0.1.7：被海克斯点亮（强制激活/解锁）的盟约——客户端不再把它们当作「本局禁用」灰盘。
       ...([...hexLitBonds(this).all].length ? { hexLitBonds: [...hexLitBonds(this).all].sort() } : {}),
       effects: this.effectsView(),

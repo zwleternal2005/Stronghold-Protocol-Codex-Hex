@@ -78,10 +78,10 @@ export function heal(battle, request) {
 }
 
 /**
- * Element recovery. Without element, each gauge independently recovers amount.
- * @param {object} _battle
+ * Element recovery. Without element, each unlocked gauge recovers amount.
+ * @param {object} battle
  * @param {import('../../types/attack.js').ElementHealRequest} request
  */
-export function healElement(_battle, request) {
-  return recoverElement(request.target, request.amount, request.element ?? null);
+export function healElement(battle, request) {
+  return recoverElement(request.target, request.amount, request.element ?? null, battle);
 }

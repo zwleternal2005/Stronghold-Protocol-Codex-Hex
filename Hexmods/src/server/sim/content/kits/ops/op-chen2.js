@@ -106,6 +106,7 @@ function installSpare(battle, unit, probs) {
       const u = ctx.unit, m = u?.mem?.chen2Spare, sk = ctx.skill;
       if (!m || !m.proc || m.t !== battle.time || m.n !== u.stats.attacks || !sk || !sk.active || sk.kind !== 'ammo') return;
       sk.ammoLeft += 1;
+      ctx.ammoPrevented = true;
     }, { priority: 100 });
   }
   st.srcs.set(unit, probs);
@@ -237,10 +238,7 @@ export default {
           onAttack({ battle, unit, skill }) {
             leaveSlime(battle, unit, b3);
             // 每次攻击消耗2发: the second bullet (the engine spends the other one); with one left she still attacks
-            if (skill.ammoLeft > 1) {
-              skill.ammoLeft--;
-              battle.emit('ammoUsed', { unit, left: skill.ammoLeft, skill });
-            }
+            if (skill.ammoLeft > 1) skill.useAmmo();
           },
         },
       },

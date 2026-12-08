@@ -13,7 +13,8 @@ import { previewPlayer } from '../preview.js';
 import { morphBattleOpt } from '../../../shared/plugins/rules.js';
 import { applyGlobalBattleScales } from '../../../shared/globalSettings.js';
 import { reconcileCommandChests } from '../bandCommands.js';
-import { addHexDeepSea, settleHexNightingale } from '../hexEffects.js';
+import { addHexDeepSea, creditHexLateranoTwins, creditLoneWolfDamage, hexYanSeasonsState, settleHexNightingale, settleHexYanSeasons } from '../hexEffects.js';
+import { YAN_SEASONS_CHONGYUE_ID } from '../../../shared/diy.js';
 import { endlessKindAt, endlessDamageTaken } from '../endless.js';
 import { battleProgress } from '../../sim/spec.js';
 
@@ -184,6 +185,43 @@ export class MatchCombat {
     }
   }
 
+  _settleHexYanSeasons(f, res) {
+    if (f.kind !== 'normal' || f.players.length !== 1 || f._hexYanSeasonsSettled || res?.synthetic
+      || (f.cc && f.resultSource !== 'server') || !f.battle || f.battle.result() !== res) return;
+    const [pid] = f.players;
+    if (f.fieldId !== `n:${pid}`) return;
+    const ps = this.players.get(pid);
+    const seasons = ps && hexYanSeasonsState(ps);
+    if (!seasons?.granted || seasons.lastCombatRound === this.round) return;
+    const input = f.spec?.players?.find(p => p.playerId === pid) || f.battle.getPlayer?.(pid)?.input;
+    if (!input?.hexMods?.yanSeasons) return;
+    const deployed = input.units?.find(u => u.kind === 'chess' && u.chessId === YAN_SEASONS_CHONGYUE_ID);
+    const chongyue = deployed && ps.find(deployed.uid)?.piece;
+    if (chongyue?.kind !== 'chess' || chongyue.id !== YAN_SEASONS_CHONGYUE_ID) return;
+    f._hexYanSeasonsSettled = true;
+    seasons.lastCombatRound = this.round;
+    settleHexYanSeasons(ps, res?.yanSeasons?.kills, chongyue);
+  }
+
+  _creditHexLateranoTwins(f, res) {
+    if (f.kind !== 'normal' || f.players.length !== 1 || !res || res.synthetic
+      || (f.cc && f.resultSource !== 'server') || !f.battle || f.battle.result() !== res) return;
+    const [pid] = f.players;
+    if (f.fieldId !== `n:${pid}`) return;
+    const ps = this.players.get(pid);
+    if (ps?.alive && !ps.left) creditHexLateranoTwins(ps, f.battle.getPlayer?.(pid));
+  }
+
+  _creditHexLoneWolf(f, res) {
+    if (!['normal', 'boss', 'hidden'].includes(f.kind) || f.players.length !== 1 || !res || res.synthetic
+      || (f.cc && f.resultSource !== 'server') || !f.battle || f.battle.result() !== res) return;
+    const [pid] = f.players;
+    if (f.kind === 'normal' && f.fieldId !== `n:${pid}`) return;
+    const ps = this.players.get(pid);
+    if (!ps?.alive || ps.left || !ps.hexEffectState?.loneWolf || !res.perPlayer?.[pid]) return;
+    creditLoneWolfDamage(ps, f.battle.getPlayer?.(pid));
+  }
+
   /**
    * 夜莺（v0.2.1）：战斗结束时，每有一个存活的友方单位，层数最多与最少的已激活盟约各 +2 层。
    * 与 _settleHexDeepSea 同一批守卫：只认服务端跑出来的正常战斗结果，且每场只结算一次。
@@ -205,7 +243,10 @@ export class MatchCombat {
     for (const f of this.fields) {
       const res = resultOf(f);
       this._settleHexDeepSea(f, res);
+      this._settleHexYanSeasons(f, res);
+      this._creditHexLateranoTwins(f, res);
       this._settleHexNightingale(f, res);
+      this._creditHexLoneWolf(f, res);
       this._collectSimErrors(f, res);
       for (const pid of f.players) {
         const pp = res.perPlayer && res.perPlayer[pid];

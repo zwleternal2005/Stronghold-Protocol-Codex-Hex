@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { trackCombat, combineCombat } from '../public/js/battle/metrics.js';
 import { createBattleRunner } from '../public/js/battle/runner.js';
 import { makeBattle, chessRec, enemyRec } from './helpers/battleHarness.js';
+import chen2Kits from '../server/sim/content/kits/ops/op-chen2.js';
+import angel2Kits from '../server/sim/content/kits/ops/chess_char_6_13-angel2.js';
+import rmixerKits from '../server/sim/content/kits/ops/chess_char_4_01-rmixer.js';
+import wangKits, { STONE } from '../server/sim/content/kits/ops/op-wang.js';
 import { combatMetricsLayout } from '../public/js/ui/combatMetricsLayout.js';
 import * as simSpec from '../server/sim/spec.js';
 import { LocalBossPool } from '../server/sim/spec.js';
@@ -396,6 +400,131 @@ test('直接改血没有结算事件，不猜测伤害归因；restore 不计治
   b.heal({ source: op, target: op, amount: 100, mode: 'restore' });
   assert.equal(totals(read).taken, 0);
   assert.equal(totals(read).healing, 0);
+});
+
+function ammoFixture(record, kits) {
+  const h = makeBattle({
+    content: 'generic', kits, units: [{ chessId: record.chessId, row: 9, col: 5 }],
+    defs: { chess: { [record.chessId]: record }, enemies: { target: enemyRec({ key: 'target', hp: 20000, speed: 0 }) } },
+    hooks: ['ammoUsed', 'ammoSpent', 'damaged'], captureNoisy: true,
+  });
+  h.b.start();
+  const op = h.unit(1);
+  assert.equal(op.skill.activate('manual', { free: true }), true);
+  return { h, op, skill: op.skill };
+}
+
+test('实际弹药消耗在旧钩子之后同步结算，真补弹和免耗分别处理', () => {
+  const record = chessRec({ id: 'ammo_test' });
+  const { h, op, skill } = ammoFixture(record, { ammo_test: () => ({ skill: { kind: 'ammo', ammo: 2 } }) });
+  const order = [];
+  h.b.on('ammoUsed', ({ left }) => {
+    order.push(['used', left]);
+    if (left === 1) skill.addAmmo(2);
+  }, { once: true });
+  h.b.on('ammoSpent', (ctx) => {
+    assert.deepEqual(ctx, { unit: op, skill, count: 1 });
+    order.push(['spent', skill.ammoLeft, skill.active]);
+  });
+  h.b.on('skillEnd', () => order.push(['end']));
+  skill.onAttackPerformed([], true, true);
+  assert.deepEqual(order, []);
+  skill.onAttackPerformed([], true);
+  assert.deepEqual(order, [['used', 1], ['spent', 3, true]]);
+  for (let i = 0; i < 3; i++) skill.onAttackPerformed([], true);
+  assert.deepEqual(order.slice(-2), [['spent', 0, true], ['end']]);
+  assert.equal(h.b.errorCount, 0);
+});
+
+test('假日威龙陈三技能手扣和引擎各一发，节约风气保留旧事件', () => {
+  for (const spare of [false, true]) {
+    const record = chessRec({ id: 'chen_test', charId: 'char_1013_chen2', profession: 'SNIPER',
+      talents: [{ index: 0, bb: { 'spareshot_chen.prob': spare ? 1 : 0 } }],
+      skill: { skillId: 'skchr_chen2_3', index: 3, description: '攻击装有4发弹药', bb: { 'attack@trigger_time': 4 } },
+    });
+    const { h, op, skill } = ammoFixture(record, { chen_test: chen2Kits.char_1013_chen2 });
+    const target = h.spawn('target', { pos: [9, 6] });
+    assert.equal(h.b.forceAttack(op, [target]), true);
+    assert.equal(h.hooksOf('ammoUsed').length, 2);
+    assert.deepEqual(h.hooksOf('ammoSpent').map(({ count }) => count), spare ? [] : [1, 1]);
+    assert.equal(skill.ammoLeft, spare ? 4 : 2);
+    assert.equal(h.b.errorCount, 0);
+  }
+});
+
+test('新约能天使一技能停技按停技时弹量射击，只计实际发射', () => {
+  for (const hp of [20000, 1, 0]) {
+    const record = chessRec({ id: 'chess_char_6_13_a', profession: 'SNIPER',
+      rangeGrid: [[0, 0], [0, -1], [0, 1]],
+      skill: { skillId: 'skchr_angel2_1', bb: { 'attack@trigger_time': 3 } },
+    });
+    const { h, op, skill } = ammoFixture(record, angel2Kits);
+    const target = h.spawn('target', { pos: [9, 6] });
+    assert.equal(h.b.forceAttack(op, [target]), true);
+    skill.addAmmo(2);
+    if (hp) target.hp = hp;
+    else h.b.dealDamage({ source: op, target, amount: 20000, type: 'true' });
+    h.b._buildEnemyIndex();
+    skill.stop();
+    const volley = hp > 1 ? 4 : hp;
+    assert.equal(h.hooksOf('damaged').filter(({ dmg }) => dmg?.tags?.includes('volley')).length, volley);
+    assert.deepEqual(h.hooksOf('ammoSpent').map(({ count }) => count), Array(1 + volley).fill(1));
+    assert.deepEqual(h.hooksOf('ammoUsed').map(({ left }) => left), [2, ...[3, 2, 1, 0].slice(0, volley)]);
+    assert.equal(h.b.errorCount, 0);
+  }
+});
+
+test('裁度二技能抵挡致命伤时只报告剩余的真实自耗弹量', () => {
+  const record = chessRec({ id: 'chess_char_4_01_a',
+    skill: { skillId: 'skchr_rmixer_2', index: 2, bb: { 'attack@trigger_time': 3, ammo_cost: 5 } },
+  });
+  const { h, op, skill } = ammoFixture(record, rmixerKits);
+  const enemy = h.spawn('target', { pos: [9, 6] });
+  h.b.dealDamage({ source: enemy, target: op, amount: op.hp + 1, type: 'true' });
+  assert.equal(op.alive, true);
+  assert.equal(skill.active, false);
+  assert.deepEqual(h.hooksOf('ammoSpent').map(({ count }) => count), [3]);
+  assert.equal(h.hooksOf('ammoUsed').length, 0);
+  assert.equal(h.b.errorCount, 0);
+});
+
+test('新约能天使三技能消耗四发追加弹和一发引擎弹，默认技能消耗一发', () => {
+  for (const [id, count] of [['skchr_angel2_3', 5], ['skchr_angel2_2', 1]]) {
+    const record = chessRec({ id: 'chess_char_6_13_a', profession: 'SNIPER',
+      skill: { skillId: id, bb: { 'attack@trigger_time': 7 } },
+    });
+    const { h, op, skill } = ammoFixture(record, angel2Kits);
+    const target = h.spawn('target', { pos: [9, 6] });
+    assert.equal(h.b.forceAttack(op, [target]), true);
+    assert.deepEqual(h.hooksOf('ammoSpent').map(({ count: spent }) => spent), Array(count).fill(1));
+    assert.equal(h.hooksOf('ammoUsed').length, count);
+    assert.equal(skill.ammoLeft, 7 - count);
+    assert.equal(h.b.errorCount, 0);
+  }
+});
+
+test('望三技能按返场实际放下的跟子数消耗弹药，旧事件仍只发一次', () => {
+  const record = chessRec({ id: 'wang_test', charId: 'char_2027_wang', tokens: [STONE],
+    talents: [{ index: 0, bb: { cnt: 3, 'attack@max_spawn_cnt': 3 } }],
+    skill: { skillId: 'skchr_wang_3', index: 3, bb: { trigger_time: 4 } },
+  });
+  const h = makeBattle({
+    content: 'generic', kits: { wang_test: wangKits.char_2027_wang }, flags: { dpInfinite: true },
+    units: [{ chessId: record.chessId, row: 10, col: 5, dir: 'RIGHT' },
+      { kind: 'token', tokenId: STONE, ownerUid: 1, row: 10, col: 6 }],
+    defs: { chess: { [record.chessId]: record }, tokens: { [STONE]: { stats: { maxHp: 1000, cost: 0, respawnTime: 0 } } } },
+    hooks: ['ammoUsed', 'ammoSpent'],
+  });
+  h.b.start();
+  const op = h.unit(1), stone = h.unit(2);
+  assert.equal(op.skill.activate('manual', { free: true }), true);
+  assert.equal(op.mem.wang.followers.length, 1);
+  h.b.retreat(stone, { reason: 'expired', permanent: true });
+  assert.equal(h.runUntil(() => stone.alive, 1), true);
+  assert.deepEqual(h.hooksOf('ammoSpent').map(({ count }) => count), [2]);
+  assert.deepEqual(h.hooksOf('ammoUsed').map(({ left }) => left), [2]);
+  assert.equal(op.skill.ammoLeft, 2);
+  assert.equal(h.b.errorCount, 0);
 });
 
 test('矮屏统计面板落在可视区内', () => {

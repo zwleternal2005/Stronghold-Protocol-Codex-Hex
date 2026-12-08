@@ -76,6 +76,10 @@
   --tier-4: #34b8d8;
   --tier-5: #f8bf00;
   --tier-6: #f88000;
+  /* Temporary tier VII palette. See render/style.js for the canvas colors. */
+  --tier-7: #b98cff;
+  --tier-7-gold: #f7d977;
+  --tier-7-purple: #35204f;
 
   /* shop level tag colours (shopLevelDisplayDataDict) */
   --lv-1: #434343;

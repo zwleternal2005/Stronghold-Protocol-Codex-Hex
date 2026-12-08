@@ -28,7 +28,7 @@ import { PHASE } from '../../../shared/constants.js';
 import { html, Icon, Tooltip, BondDisc } from './components.js';
 import { PlayerAvatar, LpTower, GIcon, LocalSprite, UnitThumb, BandIcon, RichText } from './gameComponents.js';
 import { EmoteBubble } from './emotes.js';
-import { STATUS_META, sortedPlayers, teamFrameIds, stripBondList, bondCountCap } from './gameLogic.js';
+import { STATUS_META, sortedPlayers, teamFrameIds, stripBondList } from './gameLogic.js';
 import { bondDisplay } from './bondStrip.js';
 import { MissTag, uniteRemaining } from './hud.js';
 import { WinStreakBadge, BossDamageBadge, avatarBadgeTips } from './avatarBadges.js';
@@ -295,14 +295,13 @@ export function FlyBonds({ bonds, ownerId, onBond = null, layersDisabled = false
   const m = data.get('assets');
   const list = flyBondList(bonds);
   return list.map((b) => {
-    const { record: rec, thresholds: th, count, tier, phased, tempLayers, total } = bondDisplay(b.bondId, b);
+    const { record: rec, thresholds: th, count, tier, phased, tempLayers, total, cap, customIcon, discClass } = bondDisplay(b.bondId, b);
     const name = rec?.name || b.bondId;
-    const cap = bondCountCap(th);
     const title = `${name} ${count}/${cap ?? '-'}${b.harmony > 0 ? t('（含调和 +{harmony}）', { harmony: b.harmony }) : ''}`;
-    return html`<${BondDisc} key=${b.bondId} name=${name} icon=${bondIconUrl(m, b.bondId)}
+    return html`<${BondDisc} key=${b.bondId} name=${name} icon=${customIcon || bondIconUrl(m, b.bondId)}
       layers=${rec?.noStack ? undefined : total} tier=${tier} members=${count} minCount=${th[0] ?? 0}
       active=${!!b.active} phased=${phased} size="sm" layersDisabled=${layersDisabled} title=${title}
-      class=${tempLayers > 0 ? 'has-temp-layers' : null} onClick=${onBond ? () => onBond(b.bondId, ownerId) : undefined} />`;
+      class=${cx(discClass, tempLayers > 0 && 'has-temp-layers')} onClick=${onBond ? () => onBond(b.bondId, ownerId) : undefined} />`;
   });
 }
 
