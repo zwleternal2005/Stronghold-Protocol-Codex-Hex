@@ -268,6 +268,7 @@ export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 /** Tunables. */
 export const LOBBY_DEFAULTS = Object.freeze({
   lobbyGraceMs: 60_000,   // disconnected humans keep their lobby seat this long
+  unattendedRoomMs: 60 * 60_000, // close rooms one hour after their last real player disconnects
   maxRooms: 1000,
   maxRoomsPerAddr: 16,    // rooms created from one client network that may exist at once (0 = unlimited)
   maxMatchesPerAddr: 8,   // matches started from one client network that may run at once (0 = unlimited)
@@ -591,7 +592,7 @@ export class Lobby {
    *   the other versions (server/match/host/index.js, kind 'version')
    */
   constructor({ registry, log = noopLog, MatchClass = DefaultMatch, getData = defaultGetData, now = Date.now, seedFn, content = null, plugins = null, hosts = null,
-    versions = null, versionHosts = null, simPool = null, options = {} }) {
+    versions = null, versionHosts = null, simPool = null, options = {}, setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout }) {
     this.registry = registry;
     /** the vanilla content set every room plays (header "Content identity"), or null */
     this.vanilla = content && isContentHash(content.cs) ? Object.freeze({ cs: content.cs, vanilla: true, plugins: Object.freeze([]) }) : null;
@@ -611,6 +612,8 @@ export class Lobby {
     this.MatchClass = MatchClass;
     this.getData = getData;
     this.now = now;
+    this.unattendedSetTimeout = setTimeoutFn;
+    this.unattendedClearTimeout = clearTimeoutFn;
     this.seedFn = seedFn || (() => randomInt(2 ** 32));
     const testModeOpt = options.testMode;
     const testHostOpt = options.testHost;
@@ -620,6 +623,9 @@ export class Lobby {
       delete options.testHost;
     }
     this.opts = { ...LOBBY_DEFAULTS, ...options };
+    if (!Number.isSafeInteger(this.opts.unattendedRoomMs) || this.opts.unattendedRoomMs <= 0) {
+      this.opts.unattendedRoomMs = LOBBY_DEFAULTS.unattendedRoomMs;
+    }
     // An unusable spectator cap (0, junk, above 8) is dropped, so rooms keep MAX_SPECTATORS (config.js already warned).
     if (Object.hasOwn(this.opts, 'maxSpectators') && acceptedSpectatorSeats(this.opts.maxSpectators) == null) {
       delete this.opts.maxSpectators;
@@ -647,6 +653,8 @@ export class Lobby {
     this.rooms = new Map();
     /** @type {Map<string, NodeJS.Timeout>} lobby grace timers by playerId */
     this.graceTimers = new Map();
+    /** One-hour unattended room timers; reconnects cancel them. */
+    this.unattendedRoomTimers = new Map();
     /** @type {Map<string, NodeJS.Timeout>} deferred (coalesced) resyncs by playerId */
     this.resyncTimers = new Map();
     /** per-network limit warnings: at most one log line per 10 s (the rest are counted) */
@@ -809,6 +817,7 @@ export class Lobby {
     // live socket) answers the requester alone, so hello spam cannot amplify into room-wide traffic.
     let changed = !seat.connected;
     seat.connected = true;
+    this.refreshUnattendedRoomTimer(room);
     if (!room.match && seat.name !== session.name) { seat.name = session.name; changed = true; }
     if (!room.hostId) { this.migrateHost(room); changed = true; }
     if (changed) this.broadcastState(room);
@@ -963,6 +972,7 @@ export class Lobby {
     // a solo run may be resumed within singleReconnectTime (24 h); everything else keeps the registry's window
     session.resumeWindowMs = room && room.match && room.mode === 'solo' ? this.soloResumeWindowMs(room) : null;
     if (!room) return;
+    this.refreshUnattendedRoomTimer(room);
     const player = room.seatOf(session.playerId);
     const seat = player || room.spectatorOf(session.playerId);
     seat.connected = false;
@@ -1012,6 +1022,8 @@ export class Lobby {
     for (const room of [...this.rooms.values()]) this.disposeRoom(room, reason);
     for (const t of this.graceTimers.values()) clearTimeout(t);
     this.graceTimers.clear();
+    for (const t of this.unattendedRoomTimers.values()) this.unattendedClearTimeout(t);
+    this.unattendedRoomTimers.clear();
     for (const t of this.resyncTimers.values()) clearTimeout(t);
     this.resyncTimers.clear();
     this.peerRelay.dispose();
@@ -2777,6 +2789,7 @@ export class Lobby {
    */
   disposeRoom(room, reason) {
     if (room.disposed) return;
+    this.clearUnattendedRoomTimer(room);
     this.peerRelay.clear(room);
     room.disposed = true;
     if (this.rooms.get(room.code) === room) { this.trustedRuntime?.event('roomClosed',{room:room.toState(this.now())}); this.rooms.delete(room.code); }
@@ -2838,8 +2851,34 @@ export class Lobby {
     }
   }
 
+  clearUnattendedRoomTimer(room) {
+    const timer = this.unattendedRoomTimers.get(room);
+    if (timer) this.unattendedClearTimeout(timer);
+    this.unattendedRoomTimers.delete(room);
+  }
+
+  refreshUnattendedRoomTimer(room) {
+    if (room.disposed || this.rooms.get(room.code) !== room || !this.memberSessions(room).next().done) {
+      this.clearUnattendedRoomTimer(room);
+      return;
+    }
+    if (this.unattendedRoomTimers.has(room)) return;
+    const timer = this.unattendedSetTimeout(() => {
+      this.queueEvent(room, () => {
+        if (this.unattendedRoomTimers.get(room) !== timer) return;
+        this.unattendedRoomTimers.delete(room);
+        if (!room.disposed && this.rooms.get(room.code) === room && this.memberSessions(room).next().done) {
+          this.disposeRoom(room, 'timeout');
+        }
+      });
+    }, this.opts.unattendedRoomMs);
+    timer.unref?.();
+    this.unattendedRoomTimers.set(room, timer);
+  }
+
   broadcastState(room) {
     if (room.disposed) return;
+    this.refreshUnattendedRoomTimer(room);
     const rec = reconcileAiTakeover(this, room);
     // A version host answers the eligibility read later. Publish once that read has cancelled what it should.
     // An in-process match returns a boolean, so this send stays synchronous.
