@@ -1920,7 +1920,8 @@ export class AudioManager {
         } else if (kind === 'skill' && e[2]) {
           const u = this.units.get(e[1]);
           if (u) {
-            // the running skill's own swing / impact (`attacks` / `hits`, header) follow this flag
+            // An indexed cast changes the slot for the cue, voice and ensuing attacks. Legacy casts keep the tracked slot.
+            if (Number.isInteger(e[3]) && e[3] >= 0) u.skillIndex = e[3];
             u.skillActive = true;
             this.unit(u.def, 'skill', e[1], u.skillIndex ?? undefined);
             // 作战中N: the equipped skill's own slot (0-based; 作战中4 is the fallback of a 4th slot)

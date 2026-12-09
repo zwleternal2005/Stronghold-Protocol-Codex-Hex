@@ -278,6 +278,7 @@ export function acquireTargets(b, u, prof, state = null) {
  * flyer she cannot block). Until 0.2.0 it struck the blocked enemies only (one in range when it blocked none).
  */
 function targetCount(u, prof) {
+  if (u.mem?.ceobeFoodCollection) return 3;
   const base = prof.hitAllBlocked ? Math.max(1, Math.floor(u.s.blockCnt)) : (prof.maxTargets || 1);
   return Math.max(1, Math.floor(base + u.s.maxTargets));
 }
@@ -305,12 +306,15 @@ export function performAttack(b, u, prof, targets, opts = null) {
   const vis = prof._fortressMelee ? 'none' : (prof.projectile || 'none');
   // 秘术师: the stored energies leave with this attack, at its main target (professions.js installMystic)
   const energy = !isHeal && prof.releaseEnergy ? prof.releaseEnergy(b, u) : 0;
+  if (isSkill && targets.length && u.kit?.spRecoveryPerCast) u.skill?.onAttackReleased();
+  // Skill-window food stats follow the attack at launch, not a later skill transition in flight.
+  const foodAttackAtLaunch = ranged && u.mem.ceobeFoodAtkPctDuringSkill ? u.s.atk : undefined;
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i];
     b._ev(['atk', u.id, t.id, vis]);
     if (isHeal) { doHeal(b, u, prof, t); continue; }
     // Target acquisition mutates the fortress profile. Keep this shot's mode while its shell is in flight.
-    const info = { isSkill, index: i, attackId, fortressMelee: !!prof._fortressMelee, energy: i === 0 ? energy : 0 };
+    const info = { isSkill, index: i, attackId, fortressMelee: !!prof._fortressMelee, energy: i === 0 ? energy : 0, foodAttackAtLaunch };
     const foe = t.side === 'enemy' || b.isAllyTarget(t);
     if (ranged && foe && prof.projectile === 'boomerang') {
       throwBoomerang(b, u, prof, t, info);
@@ -373,7 +377,7 @@ function throwBoomerang(b, u, prof, t, info) {
 
 /** Apply one attack hit (called on impact for projectiles). `target` may be null (splash on a dead target's spot). */
 export function resolveHit(b, u, prof, target, info, x, y) {
-  const atk = u.s.atk;
+  const atk = info.foodAttackAtLaunch ?? u.s.atk;
   const scale = (prof.atkScale ?? 1) * u.s.atkScaleMul;
   let dealtTotal = 0;
   const baseType = prof.dmgType === 'heal' || prof.dmgType === 'none' ? 'phys' : prof.dmgType;

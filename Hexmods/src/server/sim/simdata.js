@@ -43,7 +43,7 @@ import { resolveRecordLoadout, composeStats, composeTalents, loadoutRecord } fro
 import { atPotential, isPotential, POTENTIAL_DEFAULT, cultivateMul } from '../../shared/potential.js';
 import { standInRecord } from '../../shared/standIn.js';
 import {
-  diyRecordOf, diyTokenOwner, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord,
+  diyRecordOf, diyTokenOwner, CEOBE_ID, ceobeRecord, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord,
   LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, lateranoTwinsAngelRecord,
 } from '../../shared/diy.js';
 import { normHitArea } from './body.js';
@@ -581,6 +581,7 @@ export class DataSource {
   }
 
   rawChess(id) {
+    if (id === CEOBE_ID) return ceobeRecord(this);
     if (id === YAN_SEASONS_CHONGYUE_ID) return yanSeasonsChongyueRecord(this);
     if (id === LATERANO_TWINS_ANGEL_ID || id === LATERANO_TWINS_ANGEL_ELITE_ID) return lateranoTwinsAngelRecord(this, id === LATERANO_TWINS_ANGEL_ELITE_ID);
     return this.raw.chess[id] ?? this.fallback?.rawChess(id) ?? null;

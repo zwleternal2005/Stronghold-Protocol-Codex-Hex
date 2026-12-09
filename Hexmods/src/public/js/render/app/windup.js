@@ -14,9 +14,9 @@ import { CHAIN_KINDS } from './tune.js';
  */
 export function createWindUpLookahead({ views, woundUp, castStart, areaAtk = new WeakSet() }) {
   let upcomingT = 0;
-  // the look-ahead's skill state: a ['skill', id, on] queued before an 'atk' of that unit (an instant skill sends 1, its
-  // attack and 0 in one tick) — the official cast effects of the wind-up are the skill's own then
+  // Skill events queued before an attack (an instant skill sends 1, its attack and 0 in one tick).
   const upSkill = new Map();
+  const upSlot = new Map();
   // … and its casts: a ['cast', id, slot] in the tick of an 'atk' of that enemy — an attack-class skill cast in the
   // attack's `before` hook; a `strike` slot winds that attack up on the slot's clip (UnitView.onCast, DESIGN §35.48).
   // A cast in the attack's turn (['cast', id, slot, dur, clip]: no 'atk' with it) winds up its own clip, so the clip's
@@ -24,7 +24,11 @@ export function createWindUpLookahead({ views, woundUp, castStart, areaAtk = new
   const upCast = new Map();
   const rates = new Map();
   function onUpcoming(e, t) {
-    if (e[0] === 'skill') { upSkill.set(e[1], !!e[2]); return; }
+    if (e[0] === 'skill') {
+      upSkill.set(e[1], !!e[2]);
+      if (e[2] && Number.isInteger(e[3]) && e[3] >= 0) upSlot.set(e[1], e[3]);
+      return;
+    }
     if (e[0] === 'cast') {
       upCast.set(e[1], { slot: e[2] | 0, t });
       if (e.length > 4 && !woundUp.has(e)) {
@@ -36,6 +40,8 @@ export function createWindUpLookahead({ views, woundUp, castStart, areaAtk = new
     if (e[0] !== 'atk' || woundUp.has(e) || CHAIN_KINDS.has(e[3])) return;
     const v = views.get(e[1]);
     if (!v || !v.windUp) return;
+    // A slot change is applied by playback in sequence. Don't preview the new skill with the old slot's clip/VFX.
+    if (upSlot.has(e[1]) && upSlot.get(e[1]) !== v.skillIndex) return;
     const cast = upCast.get(e[1]);
     let interval;
     for (const rate of rates.get(e[1]) || []) {
@@ -54,6 +60,7 @@ export function createWindUpLookahead({ views, woundUp, castStart, areaAtk = new
     run(interp, renderT) {
       upcomingT = renderT;
       upSkill.clear();
+      upSlot.clear();
       upCast.clear();
       rates.clear();
       // Rates are emitted after ally attacks, so inspect the entire tick before winding up its attack.

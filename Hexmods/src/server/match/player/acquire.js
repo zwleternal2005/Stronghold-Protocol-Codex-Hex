@@ -10,8 +10,8 @@ import { hasTraitFor } from '../operatorTraits.js';
 import { pieceDir, parseDir, mergeTile } from '../board.js';
 import { MAX_OFFER_SLOTS } from './common.js';
 import { onMerge } from '../botEmotes.js';
-import { addHexDeepSea, applyHexMerge, hexLateranoTwinsState, hexYanSeasonsState } from '../hexEffects.js';
-import { LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_UNLOCK_AMMO, YAN_SEASONS_CHONGYUE_CHAR, YAN_SEASONS_CHONGYUE_ID } from '../../../shared/diy.js';
+import { addHexDeepSea, applyHexMerge, hexCeobeState, hexLateranoTwinsState, hexYanSeasonsState } from '../hexEffects.js';
+import { CEOBE_CHAR, CEOBE_ID, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_UNLOCK_AMMO, YAN_SEASONS_CHONGYUE_CHAR, YAN_SEASONS_CHONGYUE_ID } from '../../../shared/diy.js';
 
 /**
  * 精英化 keeps the sale price (the owner, 2026-11-14: 「精英化应该继承售价的」, DESIGN §37.209): the elite takes the highest
@@ -67,6 +67,12 @@ export class PlayerAcquire {
     // a DIY slot is only ever this player's own 自选 piece: a slot it has not filled has no body (甄选干员) to gain
     // A fixed lucky slot bypasses the draft ban, but nobody takes copies while the core group can still change.
     if (!rec || (rec.isDiy && !rec.diyFor) || this.m.bondChoiceOpen?.() || (!ignoreBan && this.m.chessExcluded(rec))) return null;
+    if (chessId === CEOBE_ID) {
+      const ceobe = hexCeobeState(this);
+      if (source !== 'ceobeHex' || !ceobe || ceobe.granted) return null;
+      ceobe.granted = true;
+      fromPool = false;
+    } else if (rec.charId === CEOBE_CHAR) return null;
     if (chessId === LATERANO_TWINS_ANGEL_ELITE_ID) return null;
     if (chessId === LATERANO_TWINS_ANGEL_ID) {
       const twins = hexLateranoTwinsState(this);

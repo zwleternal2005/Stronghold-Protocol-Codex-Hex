@@ -136,7 +136,39 @@ export function lateranoTwinsAngelRecord(data, elite = false) {
   return records[elite ? 1 : 0];
 }
 
-const hiddenDiyChar = (id, data) => id === YAN_SEASONS_CHONGYUE_CHAR
+export const CEOBE_CARD = '蜜饼！';
+export const CEOBE_BOND = 'ceobeFood';
+export const CEOBE_ID = 'chess_hex_ceobe';
+export const CEOBE_CHAR = 'char_2013_cerber';
+export const CEOBE_TRAIT = '刻俄伯吃下食物后会获得经验。每个休整期开始时，她获得等于当前回合数的经验。经验会提升刻俄伯的等阶和各项属性。累计吃过 12 种不同的食物后，她的攻击可同时命中 3 个目标，攻击范围向外扩大一圈。';
+const CEOBE_STATUS = Object.freeze({ phase: 2, level: 1, skillLevel: 4, equipLevel: 0 });
+const CEOBE_RECORDS = new WeakMap();
+const CEOBE_BOND_RECORD = Object.freeze({
+  id: CEOBE_BOND, bondId: CEOBE_BOND, name: '很“恶”的狗', noStack: true,
+  thresholds: Object.freeze([1]), members: Object.freeze([CEOBE_ID]),
+});
+export function ceobeBondRecord() { return CEOBE_BOND_RECORD; }
+
+/** Exclusive tier-I card. Each battle begins with skill 1 and cycles all three skills. */
+export function ceobeRecord(data) {
+  const backups = backupsOf(data);
+  if (!backups) return null;
+  if (!CEOBE_RECORDS.has(backups)) {
+    const unit = backups.units?.[CEOBE_CHAR];
+    const form = unitForm(backups, CEOBE_CHAR, CEOBE_STATUS);
+    const rec = composeUnitRecord({ chessId: CEOBE_ID, baseId: CEOBE_ID, tier: 1,
+      isGolden: false, isDiy: false, isHidden: true, visible: false, chessType: 'PRESET',
+      sellPrice: 1, status: CEOBE_STATUS }, unit, form,
+    { skillIndex: 0, bonds: [CEOBE_BOND, 'soloShip', 'emptyShip'] });
+    CEOBE_RECORDS.set(backups, rec?.skills?.length === 3 ? {
+      ...rec, name: '刻俄伯', kitRef: CEOBE_CHAR, modules: [], trait: null, traitBase: null,
+      hideInShop: true, shopExcluded: true, noOperatorTrait: true, fixedCultivation: true,
+    } : null);
+  }
+  return CEOBE_RECORDS.get(backups);
+}
+
+const hiddenDiyChar = (id, data) => id === YAN_SEASONS_CHONGYUE_CHAR || id === CEOBE_CHAR
   || (id === LATERANO_TWINS_ANGEL_CHAR && data?.config?.version?.id === LATERANO_TWINS_VERSION);
 
 /** data/backups.json of `data`, or null. @param {DiyData|null|undefined} data */

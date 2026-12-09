@@ -51,6 +51,7 @@
 // caller falls back (docs/ASSETS.md "Other fallbacks").
 
 import { cosmetics, createCosmeticLayers, EMPTY_MANIFEST } from './cosmetics.js';
+import { ceobeFoodRecord } from '../../shared/ceobeFood.js';
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const str = (v) => (typeof v === 'string' && v ? v : null);
@@ -151,8 +152,10 @@ export function tokenAvatarUrl(m, tokenId, opts) {
 export const bondIconUrl = (m, bondId) => str(get(get(m, 'bonds'), str(bondId) || ''));
 export const bandIconUrl = (m, bandId) => str(get(get(m, 'bands'), str(bandId) || ''));
 
-/** Item icon by trapId (`trap_1041_acarm041`) or item record (`{ trapId | iconId }`). */
+/** Food art from the shared catalog; other item icons from the manifest by trapId or iconId. */
 export function itemIconUrl(m, item) {
+  const food = ceobeFoodRecord(isObj(item) ? item.trapId : item);
+  if (food?.icon) return food.icon;
   const id = isObj(item) ? (str(item.iconId) || str(item.trapId)) : str(item);
   return id ? str(get(get(m, 'items'), id)) : null;
 }

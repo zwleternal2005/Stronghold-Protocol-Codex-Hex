@@ -5,6 +5,7 @@ import { Match } from '../server/match/Match.js';
 import { getVersionData } from '../server/data.js';
 import { VirtualScheduler } from '../server/match/scheduler.js';
 import { PHASE } from '../shared/constants.js';
+import { CEOBE_FOOD_IDS, ceobeFoodRecord } from '../shared/ceobeFood.js';
 import { HEX_CATALOG } from '../shared/hexCatalog.js';
 import { applyHexEffect, advanceHexEffects, luckyRefreshStatus, LUCKY_BULK_BASE } from '../server/match/hexEffects.js';
 
@@ -47,7 +48,7 @@ function give(match, ps, name) {
   return applyHexEffect(match, ps, card(name));
 }
 
-const LUCKY_KINDS = new Set(['free3', 'elite', 'morph', 'tier5', 'tier6', 'piggy', 'glitch']);
+const LUCKY_KINDS = new Set(['free3', 'elite', 'morph', 'tier5', 'tier6', 'piggy', 'food', 'glitch']);
 
 test('四条幸运刷新海克斯进入目录且只写「幸运刷新」', () => {
   for (const name of ['幸运币', '奇迹中的幸运', '量贩式幸运', '幸运儿！']) {
@@ -270,7 +271,7 @@ test('5 阶 / 6 阶档：全为该阶干员，前两格优先激活最多的盟�
     ps.recompute();
   }
   ps.shop.lucky = 1;
-  const restore = stubRng(match, [0.7], 0.3); //
+  const restore = stubRng(match, [0.65], 0.3); //
   try { ps.refresh(); } finally { restore(); }
   assert.equal(ps.shop.luckyKind, 'tier5');
   for (const s of ps.shop.slots) assert.equal(gd.tierOf(s.id), 5);
@@ -280,7 +281,7 @@ test('5 阶 / 6 阶档：全为该阶干员，前两格优先激活最多的盟�
     }
   }
   ps.shop.lucky = 1;
-  const restore6 = stubRng(match, [0.8], 0.3); // 75–85 段 = 6 阶
+  const restore6 = stubRng(match, [0.75], 0.3); // 70–80 段 = 6 阶
   try { ps.refresh(); } finally { restore6(); }
   assert.equal(ps.shop.luckyKind, 'tier6');
   for (const s of ps.shop.slots) assert.equal(gd.tierOf(s.id), 6);
@@ -290,7 +291,7 @@ test('5 阶 / 6 阶档：全为该阶干员，前两格优先激活最多的盟�
 test('驮兽储蓄罐档：首位 0 资金，之后每格 +2', () => {
   const { match, ps } = fixture();
   ps.shop.lucky = 1;
-  const restore = stubRng(match, [0.9], 0.2); //
+  const restore = stubRng(match, [0.82], 0.2); //
   try { ps.refresh(); } finally { restore(); }
   assert.equal(ps.shop.luckyKind, 'piggy');
   const gd = match.gd;
@@ -350,6 +351,49 @@ test('幸运刷新不影响没有相关海克斯的普通刷新', () => {
   assert.equal(ps.shop.slots.length, 4);
   assert.equal(ps.funds, 49, '照常花 1 资金');
   match.dispose();
+});
+
+test('幸运食物档：固定六格、每阶一份随机食物、按各自半价向上取整且无需刻俄伯', () => {
+  const { match, ps } = fixture('act3autochess@V3_1_1');
+  try {
+    ps.shop.lucky = 1;
+    const restore = stubRng(match, [0.92], 0.9999); // 90–95% is the food outcome; all variant draws select last item.
+    try { assert.equal(ps.refresh().ok, true); } finally { restore(); }
+    assert.equal(ps.shop.luckyKind, 'food');
+    assert.equal(ps.shop.slots.length, 6);
+    assert.equal(new Set(ps.shop.slots.map(s => s.id)).size, 6, '每格单独抽取一个食物');
+    assert.ok(ps.shop.slots.every(s => CEOBE_FOOD_IDS.includes(s.id)), '六份均为有效食物');
+    assert.deepEqual(ps.shop.slots.map(s => ceobeFoodRecord(s.id)?.tier), [1, 2, 3, 4, 5, 6]);
+    for (const slot of ps.shop.slots) {
+      const food = ceobeFoodRecord(slot.id);
+      assert.ok(food);
+      assert.equal(slot.kind, 'item');
+      assert.equal(slot.luckyFood, true);
+      assert.equal(slot.strikePrice, food.price);
+      assert.equal(ps.priceOf(slot), Math.ceil(food.price / 2));
+    }
+    assert.equal(ps.board.size, 0, '商店无需持有或部署刻俄伯');
+    const slot = ps.shop.slots[5], funds = ps.funds;
+    assert.equal(ps.buy(5).ok, true);
+    assert.equal(ps.funds, funds - Math.ceil(ceobeFoodRecord(slot.id).price / 2));
+    assert.ok(ps.itemCards().some(item => item.id === slot.id));
+  } finally { match.dispose(); }
+});
+
+test('新增幸运档概率阈值：旧档保持区间，新食物为 90–95%，错误商店从 95% 开始', () => {
+  for (const [roll, kind] of [
+    [0, 'free3'], [0.1799, 'free3'], [0.18, 'elite'], [0.3599, 'elite'], [0.36, 'morph'],
+    [0.5499, 'morph'], [0.55, 'tier5'], [0.6999, 'tier5'], [0.70, 'tier6'], [0.7999, 'tier6'],
+    [0.80, 'piggy'], [0.8999, 'piggy'], [0.90, 'food'], [0.9499, 'food'], [0.95, 'glitch'], [0.9999, 'glitch'],
+  ]) {
+    const { match, ps } = fixture('act3autochess@V3_1_1');
+    ps.shop.lucky = 1;
+    const restore = stubRng(match, [roll], 0.2);
+    try {
+      assert.equal(ps.refresh().ok, true);
+      assert.equal(ps.shop.luckyKind, kind, `${roll} → ${kind}`);
+    } finally { restore(); match.dispose(); }
+  }
 });
 
 test('错误商店的暴躁铁皮保留原版特性：四个装备槽，精锐形态六个', () => {

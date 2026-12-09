@@ -29,6 +29,7 @@
 
 import { layerGainRoom } from '../../shared/constants.js';
 import { HEX_CATALOG } from '../../shared/hexCatalog.js';
+import { ceobeFoodBonds, ceobeFoodTier } from '../../shared/ceobeFood.js';
 import { grantedBondsByMorph, ruleOption } from '../../shared/plugins/rules.js';
 
 export const HARMONY_BOND = 'maniShip';
@@ -78,6 +79,7 @@ export function subBondIdsOf(gd) {
 export function pieceBonds(gd, piece, rules = null, { hexDeepSeaEnabled = true } = {}) {
   const c = gd.chess(piece.id);
   const out = c && Array.isArray(c.bonds) ? c.bonds.slice() : [];
+  for (const id of ceobeFoodBonds(ceobeFoodTier(piece))) if (!out.includes(id)) out.push(id);
   const items = Array.isArray(piece.items) ? piece.items : [];
   // 万象 / 无我（v0.2.1）：不依赖 gd.raw / gd.bondIds（operatorTraits 的伪 gd 两者都没有）。
   const keys = items.map((it) => itemKeyOf(gd, it));
@@ -140,7 +142,7 @@ function hexBondChanges(gd, ps, hexDeepSeaEnabled) {
 const PIECE_INFO = new WeakMap();
 function pieceInfo(gd, p, rules, opts = {}) {
   const deepSea = Object.hasOwn(p.meta || {}, 'hexDeepSea') ? p.meta.hexDeepSea : p.hexDeepSea;
-  const cacheable = !(Array.isArray(p.items) && p.items.length) && !deepSea;
+  const cacheable = !(Array.isArray(p.items) && p.items.length) && !deepSea && ceobeFoodTier(p) === undefined;
   if (cacheable) {
     const rec = gd.chess(p.id);
     if (rec) { // the second guard (see above): an entry is valid while the id resolves to the record it was built from

@@ -40,6 +40,8 @@
 import { Battle } from './Battle.js';
 import { toDataSource, withUnitLoadouts } from './simdata.js';
 import { isPotential, isCultivate } from '../../shared/potential.js';
+import { cleanCeobeFoodStats } from '../../shared/ceobeFood.js';
+import { CEOBE_ID } from '../../shared/diy.js';
 import { isContentHash } from '../../shared/plugins/identity.js';
 import { BOSS_POOL_MIN_HP } from './constants.js';
 import { DEFAULT_VERSION, versionById, versionOfData } from '../../shared/versions.js';
@@ -100,7 +102,8 @@ export function buildBattleSpec(o = {}) {
     if (!p || typeof p !== 'object') continue;
     const enabled = out.kind === 'normal' && p.hexDeepSeaEnabled === true;
     if ('hexDeepSeaEnabled' in p) p.hexDeepSeaEnabled = enabled;
-    for (const u of [...(Array.isArray(p.units) ? p.units : []), ...(Array.isArray(p.bench) ? p.bench : [])]) {
+    for (const u of [...(Array.isArray(p.units) ? p.units : []), ...(Array.isArray(p.bench) ? p.bench : []),
+      ...(Array.isArray(p.commandReserves) ? p.commandReserves : [])]) {
       if (!u || typeof u !== 'object') continue;
       sanitizeUnitLoadout(u);
       if (!enabled) delete u.hexDeepSea;
@@ -157,6 +160,27 @@ export function sanitizeUnitLoadout(u) {
   if (u.mods) {
     for (const key of ['hpMul', 'atkMul']) if (!Number.isFinite(u.mods[key]) || u.mods[key] < 0) delete u.mods[key];
     if (!Object.keys(u.mods).length) delete u.mods;
+  }
+  if ('ceobeFoodCollection' in u && (u.kind !== 'chess' || u.chessId !== CEOBE_ID || u.ceobeFoodCollection !== true)) delete u.ceobeFoodCollection;
+  if ('ceobeFoodStats' in u) {
+    const stats = u.kind === 'chess' && cleanCeobeFoodStats(u.ceobeFoodStats);
+    if (stats) u.ceobeFoodStats = stats; else delete u.ceobeFoodStats;
+  }
+  for (const [key, value] of [['ceobeFoodDeployShield', 1], ['ceobeFoodRepeatSkill', true], ['ceobeFoodSkillAttack', true], ['ceobeFoodBurn', true], ['ceobeFoodElementImmune', true]]) {
+    if (key in u && (u.kind !== 'chess' || u[key] !== value)) delete u[key];
+  }
+  if ('ceobeFoodBoost' in u && (u.kind !== 'chess' || !Number.isFinite(u.ceobeFoodBoost) || !(u.ceobeFoodBoost > 0))) {
+    delete u.ceobeFoodBoost;
+  }
+  if ('ceobeFoodSpecialBonuses' in u) {
+    const current = u.ceobeFoodSpecialBonuses;
+    const bonuses = {};
+    for (const key of ['ceobeFoodDeployShield', 'ceobeFoodRepeatSkill', 'ceobeFoodSkillAttack', 'ceobeFoodBurn']) {
+      const value = current?.[key];
+      if (u.kind === 'chess' && u[key] && (value === 0.10 || value === 0.20)) bonuses[key] = value;
+    }
+    if (Object.keys(bonuses).length) u.ceobeFoodSpecialBonuses = bonuses;
+    else delete u.ceobeFoodSpecialBonuses;
   }
   if ('hexDeepSea' in u) {
     const state = u.kind !== 'token' && cleanDeepSea(u.hexDeepSea);

@@ -361,6 +361,29 @@ button.bpop__harmony:hover { border-style: solid; color: #fff; }
 .bond.is-sprite.bond--yan-seasons .bond__core .bond__icon { width: 100%; height: 100%; filter: none; }
 .bond.is-sprite.bond--laterano-twins .bond__core .bond__icon { filter: none; }
 
+/* Ceobe's active plate is violet to honey-yellow; the inactive plate stays native grey. */
+.bond--ceobe, [data-bond="ceobeFood"], .bpop--ceobe {
+  --ceobe-violet: #ab7be6;
+  --ceobe-yellow: #ffd76a;
+  --ceobe-gradient: linear-gradient(135deg, var(--ceobe-violet), var(--ceobe-yellow));
+}
+.bond.is-sprite.bond--ceobe.is-active:not(.is-disabled) .bond__disc::before {
+  width: calc(var(--disc) * 1.24); height: calc(var(--disc) * 1.24);
+  border-radius: 50%; background: var(--ceobe-gradient);
+  -webkit-mask: radial-gradient(closest-side, transparent 84%, #000 86%, #000 96%, transparent 100%);
+  mask: radial-gradient(closest-side, transparent 84%, #000 86%, #000 96%, transparent 100%);
+}
+.bond.is-sprite.bond--ceobe.is-active:not(.is-disabled) .bond__core::before { background: var(--ceobe-gradient); }
+.bond.is-sprite.bond--ceobe.is-active:not(.is-disabled) .bond__core .bond__icon { filter: none; }
+.gm__bonds--pf .bond.is-sprite.bond--ceobe.is-active:not(.is-disabled) .bond__core { background: none; }
+.dbonds--top .dbond.is-active[data-bond="ceobeFood"] {
+  color: var(--ceobe-yellow); border-color: var(--ceobe-violet);
+  background: linear-gradient(135deg, #ab7be621, #ffd76a18);
+}
+.dbond[data-bond="ceobeFood"] .dbond__tiers i.on { background: var(--ceobe-gradient); box-shadow: none; }
+.bpop--ceobe .bpop__check { color: var(--ceobe-yellow); border-color: var(--ceobe-violet); }
+.bpop--ceobe .bpop__hex.is-active .bpop__desc { color: var(--ceobe-yellow); }
+
 /* Fielded members glow; elite portraits retain their existing gold border. */
 .bpop__member.is-on .square-op-thumb__art { border-color: var(--mint-400); box-shadow: 0 0 .1rem rgba(23, 249, 183, .45); box-shadow: 0 0 .1rem color-mix(in srgb, var(--mint-glow) 45%, transparent); }
 .bpop__member.is-on .square-op-thumb.is-golden .square-op-thumb__art { border-color: var(--gold); }

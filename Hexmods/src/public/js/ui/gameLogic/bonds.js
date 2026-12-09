@@ -5,7 +5,8 @@ import { diyPicks } from './diy.js';
 import { t, N_ } from '../../../../shared/i18n.js';
 import { grantedBondsByMorph } from '../../../../shared/plugins/rules.js';
 import { UNBANNABLE_BONDS } from '../../../../shared/constants.js';
-import { YAN_SEASONS_BOND, LATERANO_TWINS_BOND } from '../../../../shared/diy.js';
+import { YAN_SEASONS_BOND, LATERANO_TWINS_BOND, CEOBE_BOND, CEOBE_ID } from '../../../../shared/diy.js';
+import { ceobeFoodBonds } from '../../../../shared/ceobeFood.js';
 
 
 // ---- bonds -------------------------------------------------------------------------------------------
@@ -46,7 +47,8 @@ export function sortBonds(bonds, getBond = () => null) {
  */
 export function stripBondList(bonds, getBond = () => null) {
   return sortBonds(bonds, getBond).filter((b) => (b.off ? b.count > 0 : b.bondId === YAN_SEASONS_BOND
-    || b.bondId === LATERANO_TWINS_BOND || b.active || b.count > 0 || (!getBond(b.bondId)?.noStack && b.layers > 0)));
+    || b.bondId === LATERANO_TWINS_BOND || b.bondId === CEOBE_BOND
+    || b.active || b.count > 0 || (!getBond(b.bondId)?.noStack && b.layers > 0)));
 }
 
 /**
@@ -168,6 +170,9 @@ export function grantedBonds(items, getItem = () => null, mode = 'official') {
 export function pieceBondIds(chess, items, getItem = () => null, mode = 'official', piece = chess) {
   const out = (Array.isArray(chess?.bonds) ? chess.bonds : []).filter((b) => typeof b === 'string');
   for (const b of grantedBonds(items, getItem, mode)) if (!out.includes(b)) out.push(b);
+  if ((chess?.chessId ?? chess?.id) === CEOBE_ID) {
+    for (const id of ceobeFoodBonds(piece?.ceobeFood?.tier ?? piece?.tier)) if (!out.includes(id)) out.push(id);
+  }
   if (piece?.hexDeepSea?.egir === true && !out.includes('egirShip')) out.push('egirShip');
   return out;
 }

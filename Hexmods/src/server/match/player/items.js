@@ -6,6 +6,7 @@
 
 import { ERR, GEO } from '../../../shared/constants.js';
 import { chessIsDiy, itemForbidsDiy } from '../../../shared/itemRules.js';
+import { canEquipCeobeFood, ceobeFoodRecord, ceobeFoodStatGain, ceobeFoodState, ceobeFoodTier, cleanCeobeFoodStats, isCeobePiece, recordCeobeFoodEffects } from '../../../shared/ceobeFood.js';
 import { morphSlotPolicy, ruleOption } from '../../../shared/plugins/rules.js';
 import { tileKey, inField, parseDir, freeSlot } from '../board.js';
 import { offsetTile } from '../../sim/dir.js';
@@ -20,7 +21,7 @@ export class PlayerItems {
    * @returns {number} copies repaid
    */
   releaseItemStock(piece) {
-    if (!piece || piece.kind !== 'item' || !this.m?.itemPool) return 0;
+    if (!piece || piece.kind !== 'item' || ceobeFoodRecord(piece.id) || !this.m?.itemPool) return 0;
     return this.m.itemPool.repay(piece.id, this.m.itemPool.need(piece.id));
   }
 
@@ -35,13 +36,45 @@ export class PlayerItems {
     const g = this._gate(); if (g) return g;
     const iloc = this.find(itemUid);
     if (!iloc || iloc.piece.kind !== 'item' || (iloc.area !== 'hand' && iloc.area !== 'temp')) return fail(ERR.BAD_TARGET);
-    const rec = this.gd.item(iloc.piece.id);
-    if (!rec || rec.itemType !== 'EQUIP') return fail(ERR.BAD_TARGET, 'not equipment');
+    const item = iloc.piece;
+    const rec = this.gd.item(item.id);
+    const food = rec?.itemType === 'FOOD' && ceobeFoodRecord(item.id);
+    if (!food && rec?.itemType !== 'EQUIP') return fail(ERR.BAD_TARGET, 'not equipment');
     const tloc = this.find(targetUid);
     if (!tloc || tloc.piece.kind !== 'chess' || tloc.area === 'equipped') return fail(ERR.BAD_TARGET);
     if (this.gd.config.version?.rules?.benchEquip === false && tloc.area !== 'board') return fail(ERR.BAD_TARGET);
-    const item = iloc.piece;
     const target = tloc.piece;
+    if (food) {
+      const policy = this._slotPolicy();
+      const used = policy.slotsUsed(target.items);
+      const cap = policy.slotCap(this.gd.equipSlots(target.id));
+      // Resolve food atomically: its reserved slot (or a free ordinary one) is never occupied after the action.
+      // Do not attach, replace, merge or dispatch ordinary item hooks for a consumed food.
+      if (replaceUid != null) return fail(ERR.BAD_TARGET, '食物不能替换装备');
+      if (!canEquipCeobeFood(target, used, cap)) return fail(ERR.BAD_TARGET, '食用需要空装备栏');
+      const gain = ceobeFoodStatGain(rec, target);
+      if (gain) {
+        const stats = cleanCeobeFoodStats(target.meta?.ceobeFoodStats) || {};
+        for (const [key, amount] of Object.entries(gain)) {
+          const next = (stats[key] ?? 0) + amount;
+          if (Number.isFinite(next)) stats[key] = next;
+        }
+        (target.meta ||= {}).ceobeFoodStats = cleanCeobeFoodStats(stats);
+      }
+      recordCeobeFoodEffects(target, food);
+      if (isCeobePiece(target)) {
+        const state = ceobeFoodState(target.meta);
+        (target.meta ||= {}).ceobeFood = {
+          exp: Math.min(Number.MAX_SAFE_INTEGER, state.exp + food.exp),
+          tasted: state.tasted.includes(item.id) ? state.tasted : [...state.tasted, item.id],
+        };
+        if (ceobeFoodTier(target) >= 4) this._ceobeFoodPermanentDiscount = true;
+      }
+      this._detach(iloc);
+      this.stats.itemsEquipped++;
+      this.recompute();
+      return OK;
+    }
     // Before anything moves: 信标's text (and any other item whose official sentence says so) cannot go on a 自选 piece.
     if (itemForbidsDiy(rec) && chessIsDiy(this.gd.chess(target.id))) return fail(ERR.BAD_TARGET, 'diy');
     if (replaceUid != null && !(Number.isInteger(replaceUid) && (target.items || []).some((x) => x.uid === replaceUid))) return fail(ERR.BAD_TARGET, 'replace: not equipped on the target');
@@ -176,6 +209,11 @@ export class PlayerItems {
     const loc = this.find(uid);
     if (!loc || loc.piece.kind !== 'item') return fail(ERR.BAD_TARGET, 'only items can be destroyed');
     this._detach(loc);
+    if (ceobeFoodRecord(loc.piece.id)) {
+      // An unneeded food can be discarded to free the row, with no placeholder-price arbitrage.
+      this.recompute();
+      return OK;
+    }
     this.releaseItemStock(loc.piece);
     this.addFunds(1, { reason: 'itemSell' });
     this.m.dispatchItem(this, loc.piece, loc.holder || null, 'onDestroy', { item: loc.piece, holder: loc.holder || null, reason: 'player' });

@@ -50,7 +50,10 @@ import {
   YAN_SEASONS_BOND, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord,
   LATERANO_TWINS_VERSION, LATERANO_TWINS_BOND, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID,
   lateranoTwinsBondRecord, lateranoTwinsAngelRecord,
+  CEOBE_BOND, CEOBE_ID, ceobeBondRecord, ceobeRecord,
 } from '../../shared/diy.js';
+
+import { ceobeFoodRecord } from '../../shared/ceobeFood.js';
 
 // Fourth season unlocks only through the hex. Keep it out of the public data lists.
 const YAN_SEASONS_DISPLAY = Object.freeze({
@@ -475,6 +478,10 @@ export function createDataStore(opts = {}) {
         return this.get('config')?.version?.id === LATERANO_TWINS_VERSION
           ? lateranoTwinsAngelRecord({ backups: this.get('backups') }, id === LATERANO_TWINS_ANGEL_ELITE_ID) : null;
       }
+      // Hex-exclusive records resolve by ID only: neither belongs in the browsable data tables.
+      if (name === 'items' && ceobeFoodRecord(id)) return ceobeFoodRecord(id);
+      if (name === 'bonds' && id === CEOBE_BOND) return ceobeBondRecord();
+      if (name === 'chess' && id === CEOBE_ID) return ceobeRecord({ backups: this.get('backups') });
       return index(name)?.get(String(id)) ?? null;
     },
     /**

@@ -8,7 +8,7 @@ export const PROTOCOL_VERSION = 1;
 export const APP_VERSION = '0.4.2';
 /** 海克斯模组自身的发布版本：只用于玩家可见的模组标识（启动器公告、标题页徽标与页脚），
  * 与上游引擎 APP_VERSION 分离，避免改模组版本号时破坏插件兼容判断。 */
-export const MOD_VERSION = '0.2.6';
+export const MOD_VERSION = '0.2.7';
 export const UNBANNABLE_BONDS = Object.freeze(['emptyShip', 'maniShip', 'investShip']);
 /** A development build (the public `dev` branch): the title screen, the boot banner and the README say so, and
  * tools/package.mjs refuses to build a release zip from it without --allow-dev. */

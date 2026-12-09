@@ -40,6 +40,8 @@ import { num, talentBb, traitBb, skillRec, statBuff, toggleBuff, batMod, giveSp,
 import { sortEnemyTargets } from '../../../targeting.js';
 import { offsetTile } from '../../../dir.js';
 import { hasHp } from '../../../attack.js';
+import { normalizeSkill } from '../../../simdata.js';
+import { CEOBE_ID } from '../../../../../shared/diy.js';
 
 const S1 = 'skchr_cerber_1';
 const S2 = 'skchr_cerber_2';
@@ -75,29 +77,35 @@ function othersAround(battle, unit) {
 }
 
 export default {
-  char_2013_cerber: (bb, chess) => {
+  char_2013_cerber: (_bb, chess, def) => {
     const t0 = talentBb(chess, 0), t1 = talentBb(chess, 1);
     const onDeploy = /部署时/.test(String(talentRec(chess, 1)?.desc ?? ''));   // CCR-Y stage 2+
     const b1 = bbOf(chess, S1), b2 = bbOf(chess, S2), b3 = bbOf(chess, S3);
     const s1 = skillRec(chess, S1), s2 = skillRec(chess, S2), s3 = skillRec(chess, S3);
-    return {
-      skills: {
-        [S1]: {
-          kind: num(s1?.maxChargeTime, 1) > 1 ? 'charges' : 'instant',
-          attack: { atkScale: num(b1.atk_scale, 1), onHitStatus: { key: 'bind', duration: num(b1.duration) } },
-        },
-        [S2]: {
-          kind: 'duration',
-          mods: { batPct: batMod(b2.base_attack_time, chess, s2?.desc) },
-          targeting: { priority: 'highDef' },
-        },
-        [S3]: {
-          kind: 'duration',
-          mods: { atkPct: num(b3.atk) },
-          targeting: { rangeGrid: s3?.rangeGrid ?? R33, priority: 'lowDef' },
-          attack: { dmgType: 'phys', onHitStatus: { key: 'silence', duration: num(b3['attack@silence']) } },
-        },
+    const skills = {
+      [S1]: {
+        kind: num(s1?.maxChargeTime, 1) > 1 ? 'charges' : 'instant',
+        attack: { atkScale: num(b1.atk_scale, 1), onHitStatus: { key: 'bind', duration: num(b1.duration) } },
       },
+      [S2]: {
+        kind: 'duration',
+        mods: { batPct: batMod(b2.base_attack_time, chess, s2?.desc) },
+        targeting: { priority: 'highDef' },
+      },
+      [S3]: {
+        kind: 'duration',
+        mods: { atkPct: num(b3.atk) },
+        targeting: { rangeGrid: s3?.rangeGrid ?? R33, priority: 'lowDef' },
+        attack: { dmgType: 'phys', onHitStatus: { key: 'silence', duration: num(b3['attack@silence']) } },
+      },
+    };
+    // The dedicated chess starts on the record's S1. A fresh battle uses the same record, not a prior runtime's slot.
+    const skillRotation = def?.id === CEOBE_ID && s1 && s2 && s3
+      ? [s1, s2, s3].map((skill) => ({ def: normalizeSkill({ skill }), spec: skills[skill.skillId] }))
+      : null;
+    return {
+      skills,
+      ...(skillRotation ? { skillRotation, spRecoveryPerCast: 1 } : {}),
       talents: [
         { install(battle, unit) { // 剥壳: DEF × ratio arts after each hit; CCR-X stage 2+: the ratio climbs on the same target
           const base = num(t0.basic_atk_scale, num(t0.atk_scale)), delta = num(t0.delta_atk_scale), top = num(t0.max_atk_scale, base);
@@ -163,16 +171,18 @@ export default {
             }, { owner: unit });
           }
         }
-        if (unit.skill?.id === S1) {
-          // “很冰的斧” "优先攻击没有被阻挡的目标": the pending attack re-picks its target, unblocked enemies first
+        if (unit.skill?.id === S1 || unit.kit.skillRotation) {
+          // “很冰的斧” "优先攻击没有被阻挡的目标": only this pending attack re-picks its target.
           battle.on('beforeAttack', (ctx) => {
-            if (ctx.attacker !== unit || !ctx.isSkill || !ctx.targets.length) return;
+            if (ctx.attacker !== unit || unit.skill?.id !== S1 || !ctx.isSkill || !ctx.targets.length) return;
             const prof = ctx.profile;
             const cands = battle.enemiesInKeys(unit.rangeKeys, unit, prof);
             for (const e of battle.blockedTargets(unit, prof)) if (!cands.includes(e)) cands.push(e);
             if (!cands.length) return;
             sortEnemyTargets(battle, unit, cands, prof.priority);
-            ctx.targets = [cands.find((e) => !e.blockedBy) ?? cands[0]];
+            if (unit.mem.ceobeFoodCollection) {
+              ctx.targets = [...cands.filter(e => !e.blockedBy), ...cands.filter(e => e.blockedBy)].slice(0, 3);
+            } else ctx.targets = [cands.find(e => !e.blockedBy) ?? cands[0]];
           }, { owner: unit });
         }
       },

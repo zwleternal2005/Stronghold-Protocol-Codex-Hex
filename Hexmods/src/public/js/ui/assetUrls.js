@@ -1,12 +1,13 @@
 // Asset URL resolution against data/assets.json (docs/ASSETS.md). Pure: every function takes the
 // manifest object (or null) and returns a URL string or null — callers draw their own fallback
-// (glyph, CSS shape) when null. Only URLs present in the manifest are ever returned, so the client
+// (glyph, CSS shape) when null. URLs come from the manifest or the bundled Ceobe food records, so the client
 // never requests files the asset pipeline did not produce (no 404 noise in the console). The 特训敌人 type,
 // 评语 and medal icons also read the local client's extraction (data/local-assets.json ui/outer, the same rule:
 // listed files only) for the ones no mirror carries — 规程's critic_icon / reborn_icon, its eighteen
 // comment_icon_N_M titles and trophy_level6–8 (the owner's report of 2026-11-14, §37.201).
 
 import { localAsset } from '../data.js';
+import { ceobeFoodRecord } from '../../../shared/ceobeFood.js';
 
 const str = (v) => (typeof v === 'string' && v ? v : null);
 const obj = (v) => (v && typeof v === 'object' ? v : null);
@@ -145,8 +146,10 @@ export function bandIconUrl(m, bandId) {
   return bandId ? str(obj(obj(m)?.bands)?.[bandId]) : null;
 }
 
-/** Item icon for an items.json record (by trapId / iconId) or a raw trap id. */
+/** Item icon for a food or equipment record, or a raw trap id. */
 export function itemIconUrl(m, item) {
+  const food = ceobeFoodRecord(typeof item === 'string' ? item : item?.trapId);
+  if (food?.icon) return food.icon;
   const items = obj(obj(m)?.items);
   if (!items) return null;
   if (typeof item === 'string') return str(items[item]);

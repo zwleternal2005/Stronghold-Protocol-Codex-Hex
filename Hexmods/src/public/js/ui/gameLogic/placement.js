@@ -11,6 +11,7 @@ import { deployedRecord, fieldsStandIn, standInOf } from './standIn.js';
 import { t } from '../../../../shared/i18n.js';
 import { morphSlotPolicy } from '../../../../shared/plugins/rules.js';
 import { chessIsDiy, itemForbidsDiy, equipmentCapacity } from '../../../../shared/itemRules.js';
+import { canEquipCeobeFood, ceobeFoodRecord } from '../../../../shared/ceobeFood.js';
 
 
 // ---- placement (canPlace mirror) ------------------------------------------------------------------------
@@ -415,6 +416,14 @@ export function canPlace(ctx, uid, target) {
 }
 
 function equipCheck(ctx, itemPiece, targetPiece) {
+  if (ceobeFoodRecord(itemPiece.id)) {
+    if (targetPiece?.kind !== 'chess') return { ok: false, code: 'BAD_TARGET', reason: '食物只能喂给干员' };
+    const policy = morphSlotPolicy(ctx.morphMode, (it) => !!ctx.getItem(typeof it === 'string' ? it : it?.id)?.canGiveBond);
+    const cap = equipmentCapacity(ctx.getChess(targetPiece.id), ctx.equipPerChess);
+    return canEquipCeobeFood(targetPiece, policy.slotsUsed(targetPiece.items ?? []), policy.slotCap(cap))
+      ? { ok: true, action: 'equip' }
+      : { ok: false, code: 'BAD_TARGET', reason: '没有空闲装备格可用于喂食' };
+  }
   const item = ctx.getItem(itemPiece.id);
   if (item?.itemType === 'MAGIC') return { ok: false, code: 'BAD_TARGET', reason: t('该道具需要放置在战场上使用') };
   if (!isObj(targetPiece) || targetPiece.kind !== 'chess') return { ok: false, code: 'BAD_TARGET', reason: t('装备只能配发给干员') };
@@ -439,6 +448,7 @@ const PROMOTE_KEYS = new Set(['use_equip_upgrade_char', 'equip_round_start_upgra
  * @param {any} targetPiece
  */
 export function equipReplaces(ctx, uid, targetPiece) {
+  if (ceobeFoodRecord(ctx?.pieces?.get(uid)?.piece?.id)) return false;
   const items = targetPiece?.items;
   const cap = equipmentCapacity(ctx?.getChess?.(targetPiece?.id), ctx?.equipPerChess);
   if (ctx?.morphMode === 'plus') {

@@ -1,11 +1,14 @@
-import { HEX_CATALOG, hexBondCardBlocked, LONE_WOLF_CARD, LONE_WOLF_CHAR, LONE_WOLF_DAMAGE, LONE_WOLF_LAYERS, YAN_SEASONS_REWARDS, YAN_SEASONS_SPRING_MULTIPLIER } from '../../shared/hexCatalog.js';
+import { CEOBE_DELIVERY_CARD, HEX_CATALOG, hexBondCardBlocked, LONE_WOLF_CARD, LONE_WOLF_CHAR, LONE_WOLF_DAMAGE, LONE_WOLF_LAYERS, YAN_SEASONS_REWARDS, YAN_SEASONS_SPRING_MULTIPLIER } from '../../shared/hexCatalog.js';
 import { PHASE } from '../../shared/constants.js';
+import { ceobeFoodState, ceobeFoodTier, isCeobePiece, randomCeobeFood } from '../../shared/ceobeFood.js';
+import { createRng, deriveSeed } from '../sim/rng.js';
 import { parseKey } from './board.js';
 import { pieceBonds, WUXIANG_EXCLUDED_BOND, subBondIdsOf } from './bondsMeta.js';
 import { morphBodyId } from './player/morphShop.js';
 import {
   LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_BOND, LATERANO_TWINS_CARD,
   LATERANO_TWINS_ELITE_AMMO, LATERANO_TWINS_LEMUEN_CHAR, LATERANO_TWINS_LUCKY_AMMO, LATERANO_TWINS_UNLOCK_AMMO, LATERANO_TWINS_VERSION,
+  CEOBE_BOND, CEOBE_CARD, CEOBE_ID,
   YAN_SEASONS_BOND, YAN_SEASONS_CARD, YAN_SEASONS_CHONGYUE_ID, YAN_SEASONS_WANG_BAND,
 } from '../../shared/diy.js';
 
@@ -546,7 +549,29 @@ export function hexLateranoTwinsAvailable(gd) {
     && !!lateranoTwinsLemuen(gd) && !!gd.chess(LATERANO_TWINS_ANGEL_ID) && !!gd.chess(LATERANO_TWINS_ANGEL_ELITE_ID);
 }
 
+export function hexCeobeState(ps) {
+  return hexOwned(ps, CEOBE_CARD) ? (state(ps).ceobe ??= { granted: false }) : null;
+}
+
+export function hexCeobeBondActive(ps) {
+  for (const piece of ps.board.values()) {
+    if (piece?.kind === 'chess' && piece.id === CEOBE_ID && pieceBonds(ps.gd, piece, ps.m.rules).includes(CEOBE_BOND)) return true;
+  }
+  return false;
+}
+
+export function hexCeobeBondView(ps, rows) {
+  if (!hexOwned(ps, CEOBE_CARD)) return rows;
+  const active = hexCeobeBondActive(ps);
+  const count = Number(active);
+  const ceobe = ps._chessLocations().map(({ piece }) => piece).filter(isCeobePiece)
+    .sort((a, b) => ceobeFoodState(b.meta).exp - ceobeFoodState(a.meta).exp)[0];
+  return [...rows, { id: CEOBE_BOND, bondId: CEOBE_BOND, tier: count, count, active, layers: 0, thresholds: [1],
+    ceobeFoodTier: ceobeFoodTier(ceobe) ?? 1, ceobeFoodTasted: ceobeFoodState(ceobe?.meta).tasted.length }];
+}
+
 export function hexSeasonRewardsAvailable(gd, name) {
+  if (name === CEOBE_CARD) return !!gd.chess(CEOBE_ID);
   if (name === LATERANO_TWINS_CARD) return hexLateranoTwinsAvailable(gd);
   if (name === YAN_SEASONS_CARD) return !!gd.bond(YAN_BOND) && !!gd.chess(YAN_SEASONS_CHONGYUE_ID);
   if (V21_ITEM_BY_HEX.has(name)) return !!gd.item(V21_ITEM_BY_HEX.get(name));
@@ -617,6 +642,21 @@ function grantHexItems(ps, ids) {
   const granted = [], missing = [];
   for (const id of ids) (ps.acquireItem(id, { source: 'hex' }) ? granted : missing).push(id);
   return { status: missing.length ? 'partial' : 'applied', granted, missing };
+}
+
+function grantCeobeDelivery(match, ps) {
+  const { round } = match;
+  const tier = Math.max(1, Math.min(6, Math.ceil(round / 2)));
+  // Independent of shop rolls, Ceobe's own gifts, and delivery calls for other seats or rounds.
+  const random = createRng(deriveSeed(match.seed, `ceobe-delivery:${ps.seat}:${round}`));
+  const food = randomCeobeFood(tier, random);
+  // Food follows the regular inventory/overflow path but is not a pooled equipment acquisition.
+  if (!food || !ps.stow(ps.newPiece('item', food.id), { allowTemp: true })) {
+    return { status: 'unimplemented', reason: 'food-delivery-failed' };
+  }
+  state(ps).ceobeDeliveryRound = round;
+  ps.dirty();
+  return { status: 'applied', granted: [food.id] };
 }
 
 function grantFixedHexItems(ps, name) {
@@ -819,6 +859,17 @@ export function applyHexEffect(match, ps, catalogCard) {
   const card = byName.get(catalogCard?.name);
   if (!card) return { status: 'unimplemented', reason: 'unknown-card' };
   const name = card.name;
+  if (name === CEOBE_DELIVERY_CARD) {
+    if (ps.hexEffectState?.ceobeDeliveryRound != null) return { status: 'applied' };
+    return grantCeobeDelivery(match, ps);
+  }
+  if (name === CEOBE_CARD) {
+    const ceobe = hexCeobeState(ps);
+    if (ceobe?.granted) return { status: 'applied' };
+    const piece = ps.acquireChess(CEOBE_ID, { source: 'ceobeHex', fromPool: false, ignoreBan: true });
+    return piece ? { status: 'applied', granted: [CEOBE_ID] }
+      : { status: 'unimplemented', reason: 'ceobe-grant-failed' };
+  }
   if (name === LATERANO_TWINS_CARD) {
     if (!hexSeasonRewardsAvailable(ps.gd, name)) return { status: 'unimplemented', reason: 'laterano-twins-unavailable' };
     const s = state(ps);
@@ -1252,6 +1303,9 @@ export function advanceHexEffects(match, ps, event) {
     }
   }
   if (event === 'prepStart') {
+    if (hexOwned(ps, CEOBE_DELIVERY_CARD) && round > s.ceobeDeliveryRound) {
+      results.push({ name: CEOBE_DELIVERY_CARD, ...grantCeobeDelivery(match, ps) });
+    }
     const deepSeaItems = grantHexDeepSeaItems(match, ps);
     if (deepSeaItems) results.push(deepSeaItems);
     const deepSeaOperator = grantDeepSeaOperator(match, ps);

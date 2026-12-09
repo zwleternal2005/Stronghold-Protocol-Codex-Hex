@@ -98,11 +98,11 @@ export function Underframe({ view, uid = null, row, col, actions, name = '', bus
         onClick=${(e) => { stop(e); onRetreat?.(); }} title=${actions.sell != null ? t('撤退至整备区（{key}）', { key: keys.retreat }) : t('撤退至整备区')} aria-label=${t('撤退')} aria-keyshortcuts=${actions.sell != null ? keys.retreat : undefined}>
       <${RetreatGlyph} /><span class="uframe__label">${actions.sell != null ? t('撤退[{key}]', { key: keys.retreat }) : t('撤退')}</span>
     </button>` : null}
-    ${actions.sell != null ? html`<button type="button" class="uframe__btn ${actions.destroy ? 'uframe__btn--destroy' : 'uframe__btn--sell'}" disabled=${busy} onPointerDown=${stop}
-        onClick=${(e) => { stop(e); (actions.destroy ? onDestroy : onSell)?.(); }} title=${actions.destroy ? t('出售装备（+{sell} 资金）', { sell: actions.sell }) : t('出售（+{sell} 资金，{key}）', { sell: actions.sell, key: keys.sell })} aria-label=${t('出售，获得 {sell} 资金', { sell: actions.sell })} aria-keyshortcuts=${actions.destroy ? undefined : keys.sell}>
+    ${actions.sell != null || actions.discard ? html`<button type="button" class="uframe__btn ${actions.destroy ? 'uframe__btn--destroy' : 'uframe__btn--sell'}" disabled=${busy} onPointerDown=${stop}
+        onClick=${(e) => { stop(e); (actions.destroy ? onDestroy : onSell)?.(); }} title=${actions.discard ? t('丢弃食物') : actions.destroy ? t('出售装备（+{sell} 资金）', { sell: actions.sell }) : t('出售（+{sell} 资金，{key}）', { sell: actions.sell, key: keys.sell })} aria-label=${actions.discard ? t('丢弃食物') : t('出售，获得 {sell} 资金', { sell: actions.sell })} aria-keyshortcuts=${actions.destroy ? undefined : keys.sell}>
       <${PlateIcon} sprite=${actions.destroy ? 'icon_destory' : 'icon_sell'} glyph=${actions.destroy ? 'trash' : 'sell'} tone="sell" />
-      <span class="uframe__label">${actions.destroy ? t('出售') : t('出售[{key}]', { key: keys.sell })}</span>
-      <${HexBadge} value=${`+${actions.sell}`} tone="gold" size="sm" class="uframe__price" />
+      <span class="uframe__label">${actions.discard ? t('丢弃') : actions.destroy ? t('出售') : t('出售[{key}]', { key: keys.sell })}</span>
+      ${actions.discard ? null : html`<${HexBadge} value=${`+${actions.sell}`} tone="gold" size="sm" class="uframe__price" />`}
     </button>` : null}
   </div>`;
 }

@@ -40,8 +40,9 @@ import { bondEffectRecord } from './bondEffect.js';
 import { bondHexEffects } from './gameLogic/bonds.js';
 import { data } from '../data.js';
 import { t, tParts, tName } from '../../../shared/i18n.js';
-import { YAN_SEASONS_BOND, YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_BOND } from '../../../shared/diy.js';
-import { yanSeasonsIcon, lateranoTwinsIcon } from './hexIcon.js';
+import { YAN_SEASONS_BOND, YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_BOND, CEOBE_BOND, CEOBE_ID } from '../../../shared/diy.js';
+import { CEOBE_FOOD_CONFIG } from '../../../shared/ceobeFood.js';
+import { yanSeasonsIcon, lateranoTwinsIcon, ceobeBondIcon } from './hexIcon.js';
 import {
   YAN_SEASONS_SPRING_MULTIPLIER,
   LATERANO_TWINS_BULLETS_PER_LAYER, LATERANO_TWINS_ATK_PER_LAYER, LATERANO_TWINS_ASPD_PER_LAYER,
@@ -221,8 +222,10 @@ export function bondDisplay(bondId, entry) {
   const twins = bondId === LATERANO_TWINS_BOND;
   const stage = seasons ? tier : bondStage({ active: entry ? !!entry.active : tier > 0, tier, count, layers, tempLayers }, record, phased);
   const cap = seasons || twins ? thresholds.at(-1) ?? null : bondCountCap(thresholds);
-  const customIcon = seasons ? yanSeasonsIcon(entry?.off ? 0 : tier) : twins ? lateranoTwinsIcon(entry?.mask) : null;
-  const discClass = seasons ? 'bond--yan-seasons' : twins ? 'bond--laterano-twins' : null;
+  const ceobe = bondId === CEOBE_BOND;
+  const customIcon = seasons ? yanSeasonsIcon(entry?.off ? 0 : tier) : twins ? lateranoTwinsIcon(entry?.mask)
+    : ceobe ? ceobeBondIcon(!entry?.off && !!entry?.active) : null;
+  const discClass = seasons ? 'bond--yan-seasons' : twins ? 'bond--laterano-twins' : ceobe ? 'bond--ceobe' : null;
   return { record, count, thresholds, tier, stage, phased, layers, tempLayers, total, cap, customIcon, discClass };
 }
 
@@ -261,7 +264,7 @@ export function BondStrip({ bonds, layersDisabled = false, onOpen, openId = null
       }
       return html`<div key=${b.bondId} role="listitem" data-bond=${b.bondId} data-harmony=${b.harmony > 0 ? b.harmony : null}
           class=${cx('bslot', b.active && 'is-active', tempLayers > 0 && 'has-temp-layers', full && 'is-full', openId === b.bondId && 'is-open')} style=${frameStyle}>
-        <${BondDisc} name=${rec?.name || b.bondId} icon=${customIcon || bondIconUrl(m, b.bondId)}
+        <${BondDisc} name=${rec?.name || b.bondId} icon=${b.bondId === CEOBE_BOND ? ceobeBondIcon(!!b.active, true) : customIcon || bondIconUrl(m, b.bondId)}
           class=${discClass} layers=${rec?.noStack ? undefined : total}
           tier=${tier} members=${count} minCount=${th[0] ?? 0} active=${!!b.active} phased=${phased} size="sm" showName=${true}
           layersDisabled=${layersDisabled} onClick=${() => onOpen(b.bondId)}
@@ -296,7 +299,7 @@ export function BondStrip({ bonds, layersDisabled = false, onOpen, openId = null
  */
 export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember, place = null, over = false, beside = null, owner = null, ownerId, off = false, coreAbsent = false, morphMode = 'official', modal = false, dimUnowned = true, onPrevious = null, onNext = null }) {
   const { record: b, count, thresholds: th, tier: reachedTier, stage: reachedStage, phased, layers, tempLayers, total, cap, customIcon, discClass } = bondDisplay(bondId, entry);
-  if (!b) return null;
+  if (!b || (bondId === CEOBE_BOND && entry?.bondId !== CEOBE_BOND)) return null;
   // A greyed regulation core has its own explanation, distinct from a mode-disabled bond.
   const modeOff = !!entry?.off || (!!off && !coreAbsent);
   const tier = modeOff ? 0 : reachedTier;
@@ -318,6 +321,10 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   const chongyuePromoted = seasons && [...(priv?.board || []), ...(priv?.hand || []), ...(priv?.temp || [])]
     .some((piece) => piece?.kind === 'chess' && piece.id === YAN_SEASONS_CHONGYUE_ID && piece.tier === 7);
   const twins = bondId === LATERANO_TWINS_BOND;
+  const ceobe = bondId === CEOBE_BOND;
+  const ceobeFoodTier = entry?.ceobeFoodTier;
+  const collectionGoal = CEOBE_FOOD_CONFIG.collectionReward;
+  const collectionRemaining = Math.max(0, collectionGoal - (entry?.ceobeFoodTasted ?? 0));
   const at = place || (beside === 'left' ? 'beside' : 'left');
   // the header disc (split): once active, the lit ring split by the first threshold (N_N) in both families — 盟约 as on
   // its strip (§37.342), 规程 unlike its strip's unbroken 1_1: in PR #923's round-11 screenshot the open 不屈 card
@@ -331,13 +338,13 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
   const harmonyName = data.lookup('bonds', HARMONY_BOND)?.name || tName('调和');
   const harmonyText = harmonyBy.length ? t('{names} 在场：核心盟约激活人数 +{harmony}', { names: harmonyBy.map((x) => x.name), harmony })
     : t('{harmonyName}已激活：核心盟约激活人数 +{harmony}', { harmonyName, harmony });
-  const card = html`<div class=${cx('bpop', 'brackets', `bpop--${at}`, over && 'is-over', owner && 'is-other')} data-place=${at} data-owner=${owner || null}
+  const card = html`<div class=${cx('bpop', 'brackets', `bpop--${at}`, ceobe && 'bpop--ceobe', over && 'is-over', owner && 'is-other')} data-place=${at} data-owner=${owner || null}
       role="dialog" aria-modal=${modal || undefined} aria-label=${owner ? t('{owner} 的盟约：{name}', { owner, name: b.name }) : t('盟约：{name}', { name: b.name })}>
   ${active ? html`<${Img} class="bpop__stack-deco" src=${uiUrl(data.get('assets'), 'bondDetail/active_stack_deco')} />` : null}
   ${modal ? html`<button type="button" class="bpop__close" aria-label=${t('关闭')} onClick=${onClose}><${Icon} name="close" /></button>` : null}
   <header class=${cx('bpop__head', active && 'is-active')}>
     <div class="bpop__disc">
-      <${BondDisc} name=${b.name} icon=${customIcon || bondIconUrl(data.get('assets'), bondId)}
+      <${BondDisc} name=${b.name} icon=${ceobe ? ceobeBondIcon(active, true) : customIcon || bondIconUrl(data.get('assets'), bondId)}
         class=${discClass} tier=${tier}
         members=${count} minCount=${th[0] ?? 0} active=${active} disabled=${modeOff || coreAbsent} phased=${phased} split=${true} showName=${false} />
     </div>
@@ -371,6 +378,13 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
         ${TWINS_EFFECTS.map((text, index) => html`<div key=${index} class=${cx('bpop__hex', active && tier > index && 't-mint')}>
           <p class="bpop__desc"><b>${index + 1} 人</b> · ${text}</p>
         </div>`)}
+      ` : ceobe ? html`
+        <div class=${cx('bpop__hex', active && 'is-active')}>
+          <p class="bpop__desc"><b>${th[0]} 人</b> · 普通刷新时，每个新刷出的干员格独立有 ${CEOBE_FOOD_CONFIG.chance * 100}% 概率被同阶食物替换。买下食物后，原干员回到该格。</p>
+          <p class="bpop__desc">刻俄伯依次循环释放一、二、三技能。每次释放，本场战斗的技力自然回复速度额外 +1 点/秒，可叠加。</p>
+          <p class="bpop__desc">食物喂食后立即消耗。刻俄伯可用额外的喂食专用格，获得双倍属性加成和标注的经验，并记录品种。所有干员都能获得食物的效果；其他干员需要空闲装备格，且不获得食物经验。</p>
+          ${collectionGoal > 0 ? html`<p class="bpop__desc"><b>收集奖励</b> · 刻俄伯累计吃过 ${collectionGoal} 种不同的食物后，每次攻击最多命中 3 个目标，攻击范围向外扩大一圈。${collectionRemaining > 0 ? `还差 ${collectionRemaining} 种不同的食物。` : '已解锁。'}</p>` : null}
+        </div>
       ` : html`<${RichText} as="p" text=${formatBondEffect(b, total)} class="bpop__desc" />`}
     </section>
     ${hexEffects.length ? html`<section class="bpop__sec bpop__sec--hex">
@@ -394,12 +408,14 @@ export function BondPopup({ bondId, entry, priv, banned = [], onClose, onMember,
           const si = siOf(mb);
           const name = si ? si.name : mb.name;
           const items = mb.granted && Array.isArray(mb.items) ? mb.items : null;
+          const memberTier = ceobe && mb.id === CEOBE_ID ? ceobeFoodTier
+            : chongyuePromoted && mb.id === YAN_SEASONS_CHONGYUE_ID ? 7 : undefined;
           return html`<${onMember ? 'button' : 'div'} key=${mb.id} type=${onMember ? 'button' : undefined} class=${cx('bpop__member', mb.onBoard && 'is-on', mb.owned && !mb.onBoard && 'is-owned', mb.banned && 'is-banned', mb.granted && 'is-granted', si && 'is-standin')}
               onClick=${onMember ? () => (si ? onMember(mb.id, items, si.standInFor) : mb.pick ? onMember(mb.id, items, null, mb.pick) : onMember(mb.id, items)) : undefined}
               data-granted=${mb.granted ? '1' : null} data-standin=${si ? si.charId : null} data-diy=${mb.diy ? mb.rec?.charId || '1' : null}
               title=${`${name}${si ? t('（{note}）', { note: standInForText(mb.name) }) : ''}${mb.granted ? (mb.deepSea ? t('（深海倾灭：永久追加阿戈尔盟约，保留原盟约）') : t('（变形同构体：视为本盟约成员）')) : ''}${mb.banned ? t('（本局禁用）') : mb.onBoard ? t('（在场）') : mb.owned ? t('（整备区）') : ''}`}>
             <${SquareOperatorThumb} id=${mb.id} ownerId=${ownerId ?? priv?.playerId} dim=${mb.banned || (dimUnowned && !mb.owned)}
-              rec=${si || mb.rec || getChess(mb.id)} tier=${chongyuePromoted && mb.id === YAN_SEASONS_CHONGYUE_ID ? 7 : undefined} title=${name} />
+              rec=${si || mb.rec || getChess(mb.id)} tier=${memberTier} title=${name} />
             ${mb.banned ? html`<span class="bpop__ban" aria-hidden="true"><${Icon} name="close" /></span>` : null}
             <span class="bpop__mname">${name}</span>
             ${mb.granted ? html`<span class="bpop__iso" aria-hidden="true">${mb.deepSea ? t('深海转化') : t('同构')}</span>` : null}

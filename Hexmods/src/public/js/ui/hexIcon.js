@@ -4,6 +4,7 @@
 import { html } from './components.js';
 import { HEX_BY_NAME, HEX_BOND_ICON } from '../../../shared/hexCatalog.js';
 import { hexLogo } from './hexLogos.js';
+import { CEOBE_CARD } from '../../../shared/diy.js';
 
 export const HEX_TINT = Object.freeze({ 银: '#9ec3b6', 金: '#e0b354', 彩: '#c47ae0' });
 
@@ -92,6 +93,26 @@ export function lateranoTwinsIcon(mask = 0) {
   return lateranoTwinsIcons.get(lit);
 }
 
+function logoSrc(body, tint) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">`
+    + body.split('currentColor').join(tint) + '</svg>';
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace(/\s{2,}/g, ' '))}`;
+}
+
+/** 与蜜饼海克斯同一犬形轮廓；盟约盘用深色标记衬托立绘紫金渐变，详情徽记用紫金色。 */
+export function ceobeBondIcon(active = false, onDisc = false) {
+  const key = `bond:${CEOBE_CARD}:${!!active}:${!!onDisc}`;
+  if (!cache.has(key)) {
+    const body = hexLogo(CEOBE_CARD);
+    if (!active || onDisc) cache.set(key, logoSrc(body, active ? '#231731' : '#888580'));
+    else {
+      const gradient = `<defs><linearGradient id="ceobe" gradientUnits="userSpaceOnUse" x1="7" y1="9" x2="41" y2="39"><stop stop-color="#ab7be6"/><stop offset="1" stop-color="#ffd76a"/></linearGradient></defs>`;
+      cache.set(key, logoSrc(gradient + body, 'url(#ceobe)'));
+    }
+  }
+  return cache.get(key);
+}
+
 /** 神话只取目录的表现标记，不参与底层品质判断。 */
 export const hexIsMythic = name => HEX_BY_NAME.get(name)?.presentation === 'mythic';
 
@@ -172,10 +193,7 @@ export function hexIconSrc(name, rarity = '金') {
   const body = hexUsesLogo(name) ? hexLogo(name) : null;
   if (body) {
     const tint = mythic ? '#f0dfb7' : HEX_TINT[rarity] || HEX_TINT.金;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">`
-      + body.split('currentColor').join(tint)
-      + '</svg>';
-    src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace(/\s{2,}/g, ' '))}`;
+    src = logoSrc(body, tint);
   } else {
     const file = HEX_BOND_ICON[hexBondOf(name)];
     if (file) src = `/assets/bond/${file}.png`;

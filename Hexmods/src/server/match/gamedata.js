@@ -17,7 +17,8 @@ import { mergeData } from '../../shared/plugins/dataUtils.js';
 import { standInRecord } from '../../shared/standIn.js';
 import { MAX_OFFER_SLOTS } from './player/common.js';
 import { diyBringLimitsOf } from '../../shared/diyBring.js';
-import { LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_VERSION, lateranoTwinsAngelRecord, YAN_SEASONS_CHONGYUE_CHAR, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord } from '../../shared/diy.js';
+import { CEOBE_CHAR, CEOBE_ID, ceobeRecord, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID, LATERANO_TWINS_VERSION, lateranoTwinsAngelRecord, YAN_SEASONS_CHONGYUE_CHAR, YAN_SEASONS_CHONGYUE_ID, yanSeasonsChongyueRecord } from '../../shared/diy.js';
+import { ceobeFoodRecord } from '../../shared/ceobeFood.js';
 import { equipmentCapacity } from '../../shared/itemRules.js';
 import { UNBANNABLE_BONDS } from '../../shared/constants.js';
 
@@ -124,7 +125,7 @@ export class GameData {
     /** visible, shop-eligible base (normal) chess ids */
     this.visibleChess = Object.keys(chess).filter((id) => {
       const c = chess[id];
-      return c && id !== YAN_SEASONS_CHONGYUE_ID && c.charId !== YAN_SEASONS_CHONGYUE_CHAR
+      return c && id !== YAN_SEASONS_CHONGYUE_ID && c.charId !== YAN_SEASONS_CHONGYUE_CHAR && c.charId !== CEOBE_CHAR
          && c.visible && !c.isGolden && !c.isDiy && !c.isHidden && Number.isInteger(c.tier);
     }).sort();
     /**
@@ -207,6 +208,7 @@ export class GameData {
   // ---- ids ------------------------------------------------------------------------------------------
 
   chess(id) {
+    if (id === CEOBE_ID) return ceobeRecord(this.raw);
     if (id === YAN_SEASONS_CHONGYUE_ID) return yanSeasonsChongyueRecord(this.raw);
     if (id === LATERANO_TWINS_ANGEL_ID || id === LATERANO_TWINS_ANGEL_ELITE_ID) {
       return this.raw.config?.version?.id === LATERANO_TWINS_VERSION
@@ -214,7 +216,7 @@ export class GameData {
     }
     return own(this._chess, id);
   }
-  item(id) { return own(this._items, id); }
+  item(id) { return ceobeFoodRecord(id) || own(this._items, id); }
   /**
    * The fused (二合一) items: every `canFuse` record's `fuseResult` (规程; empty in the 盟约 periods). The 同盟盟约速查
    * row draws each operator's carried items as bars above its portrait — white for a normal item, yellow for a fused

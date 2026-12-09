@@ -1797,14 +1797,15 @@ export class UnitView {
   }
 
   /**
-   * The skill slot an enemy casts (the sim's `cast` event; PR #275 by @xcdoge): its clip set swaps to that slot's skill
-   * clip (`anims.skills`, a multi-skill boss's Skill_01..04), which the SKILL flag right after plays. The same slot again
-   * or a non-slot changes nothing.
+   * Use the slot's own clip (`anims.skills`) for an enemy ability or an ally's indexed skill start.
+   * Ally VFX also read this slot through UnitInfo; enemy mode selection is handled by the separate cast event.
    */
   setSkillSlot(index) {
-    if (!Number.isInteger(index) || index < 0 || index === this.skillIndex) return;
+    if (!Number.isInteger(index) || index < 0 || index === this.skillIndex) return false;
     this.skillIndex = index;
+    if (!this.isEnemy) this.info.skillIndex = index;
     if (this.actor) this.actor.setSkillIndex(index);
+    return true;
   }
 
   /**

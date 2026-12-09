@@ -344,7 +344,16 @@ export class SkillFx {
 
   // ---- resolution -------------------------------------------------------------------------------------------------
 
-  /** The record of a battle unit (resolved once per battle id), or null when nothing official belongs to it. */
+  /** A rotating ally changed slots: retire the previous plan, but don't treat the view as having left the field. */
+  resetSlot(v) {
+    const id = idOf(v);
+    if (id == null) return;
+    const prev = this.units.get(id);
+    if (prev) this._releaseU(prev);
+    this.units.delete(id);
+  }
+
+  /** The record of a battle unit (resolved per slot for rotating allies), or null when nothing official belongs to it. */
   of(v) {
     if (!v || !this.w.idx) return null;
     const id = idOf(v);

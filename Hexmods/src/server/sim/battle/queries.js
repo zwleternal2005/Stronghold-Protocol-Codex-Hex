@@ -4,7 +4,7 @@
 // Installed on Battle.prototype by server/sim/Battle.js (a method container: never instantiated; `this` is the battle).
 
 import { ROWS, COLS, ENEMY_COLLIDER_RADIUS } from '../constants.js';
-import { absoluteRangeKeys, canTargetEnemy, extendedGrid, enemyStealthed } from '../targeting.js';
+import { absoluteRangeKeys, canTargetEnemy, extendedGrid, enemyStealthed, outerRingGrid } from '../targeting.js';
 import { bodyKeys, bodyInKeys, bodyInRadius, bodyInRange } from '../body.js';
 import { roundHalfEven } from '../detmath.js';
 
@@ -328,12 +328,15 @@ export class BattleQueries {
    * range change). Rebuilt on deploy / relocate / skill range switches and whenever either extend changes (rangeChanged).
    */
   _refreshRange(u) {
+    // The collection reward is a full ring around the resulting grid, not forward reach.
+
+    const ring = u.mem?.ceobeFoodCollection;
     const tg = u.skill && u.skill.active ? u.skill.spec.targeting : null;
     const grid = (tg && tg.rangeGrid) || u.rangeGrid || [[0, 0]];
     const ext = (tg && tg.noRangeExtend ? 0 : u.s.rangeExtend) + ((tg && tg.rangeExtend) || 0);
     u._rangeExtend = u.s.rangeExtend;
     u._baseExtend = u.s.baseRangeExtend;
-    const keys = absoluteRangeKeys(grid, u.tileR, u.tileC, u.dir, ext);
+    const keys = absoluteRangeKeys(ring ? outerRingGrid(grid, ext) : grid, u.tileR, u.tileC, u.dir, ring ? 0 : ext);
     const set = new Set(keys);
     const extra = u.extraRangeKeys;
     if (extra) for (const k of extra) if (!set.has(k)) { set.add(k); keys.push(k); }
@@ -341,8 +344,12 @@ export class BattleQueries {
     u.rangeKeySet = set;
     const own = !!(tg && tg.showOwnRange);
     const lg = own ? u.rangeGrid || [[0, 0]] : grid, le = own ? u.s.rangeExtend : ext;
-    u.liveRangeGrid = le > 0 ? extendedGrid(lg, le) : lg;
-    if (u.kind !== 'device') u.baseRangeKeys = absoluteRangeKeys(u.rangeGrid || [[0, 0]], u.tileR, u.tileC, u.dir, u.s.baseRangeExtend);
+    u.liveRangeGrid = ring ? outerRingGrid(lg, le) : le > 0 ? extendedGrid(lg, le) : lg;
+    if (u.kind !== 'device') {
+      const base = u.rangeGrid || [[0, 0]];
+      u.baseRangeKeys = absoluteRangeKeys(ring ? outerRingGrid(base, u.s.baseRangeExtend) : base,
+        u.tileR, u.tileC, u.dir, ring ? 0 : u.s.baseRangeExtend);
+    }
     if (u.skill) u.skill._trigKeys = null; // CUSTOM_RANGE trigger grid is relative to the tile
   }
 

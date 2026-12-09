@@ -1875,8 +1875,18 @@ export async function createFieldView(host, options = {}) {
       // the skill's official effects (render/vfx/skillfx.js: start / range / loop on, end off) stand for the procedural
       // activation burst and aura when the official layer shows the skill
       case 'skill': {
-        const v = views.get(e[1]);
-        if (v) { const custom = pluginFx.skill(v, !!e[2]); v.setSkill?.(!!e[2]); if ((!wiring.skill(v, !!e[2]) && !custom) || !e[2]) fx.skill(v, !!e[2]); }
+        const on = !!e[2];
+        const indexed = on && Number.isInteger(e[3]) && e[3] >= 0;
+        const v = views.get(e[1]) || (indexed ? battleView(e[1]) : null);
+        if (indexed) {
+          const info = infos.get(e[1]);
+          if (info && info.skillIndex !== e[3]) {
+            info.skillIndex = e[3];  // preserve the live slot if the view is rebuilt
+            if (v) wiring.resetSkillSlot(v);
+          }
+          v?.setSkillSlot?.(e[3]);
+        }
+        if (v) { const custom = pluginFx.skill(v, on); v.setSkill?.(on); if ((!wiring.skill(v, on) && !custom) || !on) fx.skill(v, on); }
         break;
       }
       // the skill slot an enemy ability casts (PR #275): the view swaps to that slot's clip (a multi-skill boss's Skill_01..04)

@@ -52,10 +52,11 @@
 //   also carries `noAmmo` (set it to true: this attack spends no ammo). onEnd runs while the skill's mods / range are
 //   still applied (`active` is already false); they are removed right after it (unless onEnd re-activated the skill).
 
-import { absoluteRangeKeys, canTargetEnemy } from './targeting.js';
+import { absoluteRangeKeys, canTargetEnemy, outerRingGrid } from './targeting.js';
 import { AUTO_OP_COOLDOWN, COLS, ROWS } from './constants.js';
 import { boundedCount } from '../../shared/plugins/limits.js';
 import { fieldCap } from '../../shared/plugins/officialBounds.js';
+import { CEOBE_FOOD_REPEAT_CHANCE } from '../../shared/ceobeFood.js';
 
 const TICK_RULES = new Set(['SP_FULL', 'SEARCH', 'CUSTOM_RANGE', 'SKILL_RANGE', 'ACTIVE_RANGE', 'GDGLOW_SKILL_2']);
 /** True when a SkillSpec `targeting` changes the unit's range while the skill runs (Battle._refreshRange). */
@@ -82,6 +83,31 @@ export class SkillRuntime {
   constructor(battle, unit, def, spec, bb = {}) {
     Object.defineProperty(this, 'battle', { value: battle, writable: true, enumerable: false });
     Object.defineProperty(this, 'unit', { value: unit, writable: true, enumerable: false });
+    this._setDefinition(def, spec, bb);
+    this.opReadyAt = -Infinity;   // no automatic cast before this battle time (AUTO_OP_COOLDOWN)
+    this.nextCastAt = -Infinity;  // instant / charges with no attack of its own: no cast from the tick before (GitHub #298)
+    this._spCostMul = 1;          // content may set spCostMul (e.g. 绝技 ×0.7) — see the accessor below
+    this.sp = 0;
+    this.charges = 0;
+    this.active = false;
+    this.timeLeft = 0;
+    this.ammoLeft = 0;
+    this.ammoMax = 0;             // ammo kind: the most bullets this activation held (snapshot's draining bar)
+    this.pending = false;         // instant/charges: next attack uses spec.attack
+    this.activations = 0;
+    this.lastStart = -Infinity;
+    this._spRecoveryPerCast = unit.kit?.spRecoveryPerCast ?? 0;
+    this._castSpRecovery = 0; // battle lifetime: keep the bonus through skill changes and redeployments
+    this._foodRepeat = false;
+    this._foodRepeatEndSp = 0;
+    this._startingCast = null;
+    this._resetSeq = 0;
+    this._buffKey = `skill:${unit.id}`;
+    this.triggerRanges = [];      // content trigger ranges (addTriggerRange)
+    this.attackTriggerRanges = new Set(); // special targeting checked only at the next attack
+  }
+
+  _setDefinition(def, spec, bb) {
     this.def = def || {};
     this.spec = spec || {};
     this.bb = bb;
@@ -107,28 +133,23 @@ export class SkillRuntime {
     this.triggerAllies = !!trig.allies;
     this.triggerEnemies = !!trig.enemies; // mixed attack/heal skills may also open for a selectable enemy
     this.triggerHpAtMost = Number.isFinite(+trig.hpAtMost) && +trig.hpAtMost > 0 ? +trig.hpAtMost : 1;
-    this.healSkill = s.heal ?? (unit.profile && unit.profile.dmgType === 'heal' && !!unit.profile.heal);
+    const profile = this.unit.profile;
+    this.healSkill = s.heal ?? (profile && profile.dmgType === 'heal' && !!profile.heal);
     // the official skill strategies automate the manual 开启: only MANUAL skills wait for the operation cooldown
     this.manual = String(d.skillType ?? 'MANUAL').toUpperCase() === 'MANUAL';
-    this.opReadyAt = -Infinity;   // no automatic cast before this battle time (AUTO_OP_COOLDOWN)
-    this.nextCastAt = -Infinity;  // instant / charges with no attack of its own: no cast from the tick before (GitHub #298)
     if (this.kind === 'passive') this.baseSpCost = 0;
-    this._spCostMul = 1;          // content may set spCostMul (e.g. 绝技 ×0.7) — see the accessor below
-    this.sp = 0;
-    this.charges = 0;
-    this.active = false;
-    this.timeLeft = 0;
-    this.ammoLeft = 0;
-    this.ammoMax = 0;             // ammo kind: the most bullets this activation held (snapshot's draining bar)
-    this.pending = false;         // instant/charges: next attack uses spec.attack
-    this.activations = 0;
-    this.lastStart = -Infinity;
-    this._buffKey = `skill:${unit.id}`;
     this._trigKeys = null;
     this._trigSet = null;
-    this.triggerRanges = [];      // content trigger ranges (addTriggerRange)
-    this.attackTriggerRanges = new Set(); // special targeting checked only at the next attack
     this.noSkill = !spec;         // unit without any skill spec
+  }
+
+  /** Equip the next skill after the previous cast's end and cleanup, without resetting the unit's combat clocks. */
+  _switchSkill(def, spec) {
+    this._setDefinition(def, spec, def.bb);
+    this.sp = 0;
+    this.charges = this.spCost <= 0 ? this.maxCharges : 0;
+    this.gainSp(this.initSp, 'init', true);
+    this.nextCastAt = -Infinity;
   }
 
   /**
@@ -267,6 +288,10 @@ export class SkillRuntime {
    * had left (spent at its activation: 0 for a one-charge skill — PRTS 技能 "触发技能后…消耗相应的技力").
    */
   reset(carry = null) {
+    this._resetSeq++;
+    this._startingCast = null;
+    this._foodRepeat = false;
+    this._foodRepeatEndSp = 0;
     this.active = false;
     this.pending = false;
     this.timeLeft = 0;
@@ -315,11 +340,15 @@ export class SkillRuntime {
     if (s.mods || s.flags) {
       this.battle.addBuff(this.unit, { key: this._buffKey, mods: s.mods || null, flags: s.flags || null, tags: ['skill'] });
     }
+    if (this.kind !== 'passive' && this.unit.mem.ceobeFoodAtkPctDuringSkill) {
+      this.battle.addBuff(this.unit, { key: 'item:ceobeFood:skillAtkPct', mods: { atkPct: this.unit.mem.ceobeFoodAtkPctDuringSkill } });
+    }
     if (changesRange(s.targeting)) this.battle._refreshRange(this.unit);
   }
 
   _removeMods() {
     this.battle.removeBuff(this.unit, this._buffKey);
+    if (this.unit.mem.ceobeFoodAtkPctDuringSkill) this.battle.removeBuff(this.unit, 'item:ceobeFood:skillAtkPct');
     if (changesRange(this.spec.targeting)) this.battle._refreshRange(this.unit);
   }
 
@@ -380,8 +409,12 @@ export class SkillRuntime {
     const u = this.unit;
     if (this.kind !== 'passive' && this.sp > this.spCost) this._normalize();
     if (this.active && this.kind !== 'passive') {
+      const n = this.activations;
+      const resetSeq = this._resetSeq;
       if (this.spec.onTick) this._call('onTick', { dt });
-      if (this.kind === 'duration' || (this.kind === 'ammo' && Number.isFinite(this.timeLeft))) {
+      // Some onTick handlers finish a skill themselves. Do not tick the replacement cast in the same update.
+      if (this.activations !== n || this._resetSeq !== resetSeq) return;
+      if (this.active && (this.kind === 'duration' || (this.kind === 'ammo' && Number.isFinite(this.timeLeft)))) {
         this.timeLeft -= dt;
         if (this.timeLeft <= 1e-9) { this.end('duration'); }
       }
@@ -392,7 +425,7 @@ export class SkillRuntime {
     // keep the unit from acting: PRTS 技能 "在阻回状态或技力条已满时，保留剩余冷却时间，计时暂停"; PRTS 异常效果 STUNNED
     // "无法攻击、释放技能、阻挡敌人类单位" says nothing of SP (community report #18: 洛洛's S2 self-stun froze her SP)
     if (this.spType === 'time' && !(this.active && this.isTimed) && !u.s.flags.noSp && u.alive && u.deployed && !u.hidden) {
-      const rate = u.s.spRecovery;
+      const rate = u.s.spRecovery + this._castSpRecovery;
       if (rate > 0) this.gainSp(rate * dt, 'time');
     }
     if (!u.canAct) return;
@@ -446,7 +479,9 @@ export class SkillRuntime {
     const tile = u.tileR * COLS + u.tileC;
     const ext = this.rule === 'ACTIVE_RANGE' && !this.spec.targeting?.noRangeExtend ? (u.s.baseRangeExtend || 0) : 0;
     if (!this._trigKeys || this._trigTile !== tile || this._trigDir !== u.dir || this._trigExt !== ext) {
-      this._trigKeys = absoluteRangeKeys(this.triggerGrid, u.tileR, u.tileC, u.dir, ext);
+      const ring = this.rule === 'ACTIVE_RANGE' && u.mem?.ceobeFoodCollection;
+      this._trigKeys = absoluteRangeKeys(ring ? outerRingGrid(this.triggerGrid, ext) : this.triggerGrid,
+        u.tileR, u.tileC, u.dir, ring ? 0 : ext);
       this._trigSet = new Set(this._trigKeys);
       this._trigTile = tile;
       this._trigDir = u.dir;
@@ -542,7 +577,7 @@ export class SkillRuntime {
   }
 
   /** Activate now (consumes one charge). Returns true on success. */
-  activate(reason = 'manual', { free = false } = {}) {
+  activate(reason = 'manual', { free = false, foodRepeat = false } = {}) {
     if (this.noSkill || this.kind === 'passive') return false;
     if (!free && !this.ready) return false;
     if (this.active && this.isTimed) return false;
@@ -553,7 +588,10 @@ export class SkillRuntime {
       this.charges--;
       if (this.maxCharges === 1 || wasFull) this.sp = 0;
     }
-    this.activations++;
+    this._foodRepeat = foodRepeat;
+    if (!foodRepeat) this._foodRepeatEndSp = 0;
+    const n = ++this.activations;
+    const resetSeq = this._resetSeq;
     this.lastStart = this.battle.time;
     const b = this.battle;
     if (this.manual) this.opReadyAt = b.time + AUTO_OP_COOLDOWN;
@@ -568,16 +606,32 @@ export class SkillRuntime {
       this.active = true;
       this.pending = !!this.spec.attack;
       // (a targeting-only instant skill must still switch to its skill range for the pending attack)
-      if (this.spec.mods || this.spec.flags || this.spec.targeting) this._applyMods();
+      if (this.spec.mods || this.spec.flags || this.spec.targeting || u.mem.ceobeFoodAtkPctDuringSkill) this._applyMods();
     }
-    b._ev(['skill', u.id, 1]);
+    // Duration skills release as soon as their effects are applied. Next-attack skills are only armed here.
+    if (!this.pending) this._castSpRecovery += this._spRecoveryPerCast;
+    // Only rotating loadouts need a slot on the wire; the off event still ends the last cast.
+    const slot = this.def.index;
+    b._ev(u.kit?.skillRotation && Number.isInteger(slot) ? ['skill', u.id, 1, slot] : ['skill', u.id, 1]);
     u.skillAnimUntil = b.time + SKILL_ANIM_WINDOW;
-    this._call('onStart', { reason });
-    if (b._hooks.skillStart) b.emit('skillStart', { unit: u, skill: this, reason });
+    // A next-attack instant may perform that attack synchronously from onStart or skillStart.
+    // Let its start observers finish before closing it and possibly opening another cast.
+    const starting = { n, instantEnded: false };
+    this._startingCast = starting;
+    try {
+      this._call('onStart', { reason });
+      if (this.active && this.activations === n && this._resetSeq === resetSeq && b._hooks.skillStart) {
+        b.emit('skillStart', { unit: u, skill: this, reason });
+      }
+    } finally {
+      if (this._startingCast === starting) this._startingCast = null;
+    }
+    if (!this.active || this.activations !== n || this._resetSeq !== resetSeq) return true;
     // bullets added in skillStart (拉特兰's ×(1.05 + 0.015 × layers), 逃犯引渡手续, talents): the bar's full mark
     // (community report #35: the extra bullets sat above a full bar until fewer than the base count were left)
     if (this.active && this.ammoLeft > this.ammoMax) this.ammoMax = this.ammoLeft;
-    if (!this.isTimed && !this.pending) {
+    if (!this.isTimed && (!this.pending || starting.instantEnded)) {
+      const def = this.def;
       this.end('instant');
       // an instant / charge skill with no attack of its own (no spec.attack: a throw, a heal, a buff, DP …) waits one
       // attack interval of its unit before it is cast again from the tick (GitHub #298: 引星棘刺 S1 度算浪波, an SP_FULL
@@ -585,9 +639,15 @@ export class SkillRuntime {
       // only: the cast is no attack, the unit's attacks / heals keep their own rhythm. [ASSUMED] one attack interval: PRTS
       // prints no 前后摇 for such casts. A cast made right before an attack (DEFAULT) is paced by those attacks already;
       // a cast onEnd opened again owns its own gap.
-      if (!this.active && !this.spec.attack && !this._beforeAttack && u.alive && u.s.interval > 0) this.nextCastAt = b.time + u.s.interval;
+      if (!this.active && this.activations === n && this._resetSeq === resetSeq && this.def === def &&
+          !this.spec.attack && !this._beforeAttack && u.alive && u.s.interval > 0) this.nextCastAt = b.time + u.s.interval;
     }
     return true;
+  }
+
+  /** At launch, before hit or post-attack effects can interrupt the pending skill. */
+  onAttackReleased() {
+    if (this.active && this.pending && !this.isTimed && !this._startingCast?.instantEnded) this._castSpRecovery += this._spRecoveryPerCast;
   }
 
   /**
@@ -597,22 +657,23 @@ export class SkillRuntime {
   onAttackPerformed(targets, usedOverride, noAmmo = false) {
     if (this.noSkill) return;
     const b = this.battle;
+    const n = this.activations;
+    const resetSeq = this._resetSeq;
     // AK: attacks made by the skill (the "next attack" of an instant/charge skill, every attack of a running timed
     // skill — including the one that ends it) never recover attack-type SP ⇒ a cost-N skill fires every N+1 attacks.
     const skillAttack = this.active && (this.isTimed || (!!usedOverride && this.pending));
-    if (this.active && typeof this.spec.onAttack === 'function') {
+    if (this.active && !this._startingCast?.instantEnded && typeof this.spec.onAttack === 'function') {
       const fn = this.spec.onAttack;
       const ctx = this._ctx({ targets, noAmmo: !!noAmmo });
       b._safe(() => fn(ctx), 'skill.onAttack', this.unit);
       noAmmo = !!ctx.noAmmo;
     }
-    if (this.active && this.kind === 'ammo' && noAmmo) {
-      // an extra attack that spends no bullet
-    } else if (this.active && this.kind === 'ammo') {
+    // onAttack and ammo hooks can end the old skill and activate another one synchronously.
+    if (this.activations !== n || this._resetSeq !== resetSeq) return;
+    if (this.active && this.kind === 'ammo' && !noAmmo) {
       this.useAmmo();
-      if (this.ammoLeft <= 0) this.end('ammo');
-    } else if (usedOverride && this.pending && !this.isTimed) {
-      this.pending = false;
+      if (this.active && this.activations === n && this._resetSeq === resetSeq && this.ammoLeft <= 0) this.end('ammo');
+    } else if (this.active && usedOverride && this.pending && !this.isTimed) {
       this.end('instant');
     }
     if (this.spType === 'attack' && !skillAttack && !(this.active && this.isTimed)) this.gainSp(1, 'attack');
@@ -626,35 +687,62 @@ export class SkillRuntime {
    */
   end(reason = 'end') {
     if (!this.active || this.kind === 'passive' && reason !== 'death') return;
+    if (reason === 'instant' && this._startingCast?.n === this.activations) {
+      this._startingCast.instantEnded = true;
+      return;
+    }
     const u = this.unit;
     const b = this.battle;
+    const n = this.activations;
+    const resetSeq = this._resetSeq;
+    const repeated = this._foodRepeat;
+    const savedReward = this._foodRepeatEndSp;
+    this._foodRepeat = false;
+    this._foodRepeatEndSp = 0;
     this.active = false;
     this.pending = false;
     this.timeLeft = 0;
     const ammoLeft = this.ammoLeft;
     this.ammoLeft = 0;
     this.ammoMax = 0;
-    const n = this.activations;
     this._call('onEnd', { reason, ammoLeft });
-    // onEnd started the next cast (耀骑士临光 S2 retreats on its duration end and 不屈 redeploys her inside that call; the
-    // deploy-timed skill starts again, PR #109): that cast owns the mods and its events — a trailing skillEnd would make
-    // listeners (骑士戒律) clear the new cast and the client would see the skill off while it runs
-    if (this.active || this.activations !== n) return;
+    // A cast started or reset by onEnd (e.g. 不屈 redeploying 耀骑士临光) owns its mods and events.
+    if (this.active || this.activations !== n || this._resetSeq !== resetSeq) return;
     this._removeMods();
+    const completed = reason === 'instant' || reason === 'duration' || reason === 'ammo' || (reason === 'manual' && this.kind === 'toggle');
+    const rotation = completed ? u.kit?.skillRotation : null;
+    const index = rotation?.findIndex((entry) => entry.def.id === this.id) ?? -1;
+    const spBeforeEndHook = index >= 0 ? this.spTotal : 0;
     if (b._hooks.skillEnd) b.emit('skillEnd', { unit: u, skill: this, reason });
+    if (this.active || this.activations !== n || this._resetSeq !== resetSeq) return;
     if (this.kind !== 'passive') b._ev(['skill', u.id, 0]);
+    if (!completed || !u.alive || !u.deployed || b.finished) return;
+    // End listeners see and can reward the outgoing slot. Only a rotation replaces its SP/charge state.
+    const reward = index >= 0 ? savedReward + Math.max(0, this.spTotal - spBeforeEndHook) : 0;
+    const repeatScale = u.mem.ceobeFoodRepeatScale;
+    if (!repeated && repeatScale > 0 && b.rng() < Math.min(1, CEOBE_FOOD_REPEAT_CHANCE * repeatScale)) {
+      this._foodRepeatEndSp = reward;
+      // The encore uses the same definition without spending SP or a charge; it cannot roll its own encore.
+      if (this.activate('foodRepeat', { free: true, foodRepeat: true })) return;
+      this._foodRepeatEndSp = 0;
+    }
+    if (index >= 0) {
+      const next = rotation[(index + 1) % rotation.length];
+      this._switchSkill(next.def, next.spec);
+      if (reward > 0) this.gainSp(reward, 'init', true);
+    }
   }
 
   /** The attack override to use for the next attack, or null. */
   attackOverride() {
     if (!this.active) return null;
     if (this.isTimed || this.kind === 'passive') return this.spec.attack || null;
-    return this.pending ? (this.spec.attack || null) : null;
+    return this.pending && !this._startingCast?.instantEnded ? (this.spec.attack || null) : null;
   }
 
   targetingOverride() {
     if (!this.active || !this.spec.targeting) return null;
-    if (!this.isTimed && this.kind !== 'passive' && !this.pending) return null;
+    if (!this.isTimed && this.kind !== 'passive' && (!this.pending || this._startingCast?.instantEnded)) return null;
     return this.spec.targeting;
   }
 
@@ -694,7 +782,7 @@ export class SkillRuntime {
   }
   extend(seconds) { if (this.active && Number.isFinite(this.timeLeft) && Number.isFinite(seconds)) this.timeLeft += seconds; }
   addCharge(n = 1) { if (!Number.isFinite(n)) return; this.charges = Math.max(0, Math.min(this.maxCharges, this.charges + n)); if (this.charges >= this.maxCharges) this.sp = this.spCost; }
-  stop() { this.end('stopped'); }
+  stop() { this.end(this.kind === 'toggle' ? 'manual' : 'stopped'); }
 
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return `Skill<${this.id} ${this.kind} sp=${this.sp.toFixed(2)}/${this.spCost} ch=${this.charges}${this.active ? ' active' : ''}>`;

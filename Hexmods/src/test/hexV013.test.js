@@ -17,6 +17,8 @@ import { validateClientResult } from '../server/match/fields.js';
 import { compactResult, resultDigest } from '../server/sim/spec.js';
 import { isBattleResult } from '../shared/protocol.js';
 
+import { CEOBE_BOND, CEOBE_CARD, CEOBE_CHAR, CEOBE_ID, diyPool } from '../shared/diy.js';
+
 const card = name => HEX_CATALOG.find(c => c.name === name);
 const close = (actual, expected, msg = '') => assert.ok(Math.abs(actual - expected) < 1e-6,
   `${msg} ${actual} != ${expected}`);
@@ -326,6 +328,22 @@ test('技力传递把 5 点技力交给未开技且充满比例最低的干员',
   caster.skill.activate('manual', { free: true });
   assert.equal(receiver.skill.sp, 5);
   assert.equal(h.b.errorCount, 0);
+});
+
+test('引火成书真实选卡立即发放符合调度等级的不同炎干员', () => {
+  for (const [tier, expected] of [[1, ['拜松']], [2, ['拜松', '截云']]]) {
+    const { match, ps } = fixture('act3autochess@V3_1_1');
+    try {
+      ps.startRound(1);
+      ps.shop.level = tier;
+      assert.equal(match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [card('引火成书')]]]) }, 0), true);
+      const names = () => ps.hand.filter(p => p?.kind === 'chess').map(p => ps.gd.chess(p.id).name).sort();
+      assert.deepEqual(names(), expected.sort());
+      match.round = 2;
+      advanceHexEffects(match, ps, 'prepStart');
+      assert.deepEqual(names(), expected.sort(), '下一轮不会补发');
+    } finally { match.dispose(); }
+  }
 });
 
 test('引火成书在炎激活时给首次开技的炎干员 +5 层', () => {
@@ -819,6 +837,38 @@ test('独行之狼同步保留精英、装备和 UID，普通个人战斗的实�
     assert.equal(lappland.items[0], equip);
     assert.deepEqual(ps.bounties, bounties);
     assert.equal(ps.allChess().length, 1);
+  } finally { match.dispose(); }
+});
+
+test('蜜饼独占刻俄伯，移除额外助力候选，按实际阵容显示 1/1 盟约', () => {
+  const { match, ps } = fixture(LATERANO_TWINS_VERSION);
+  try {
+    const hex = card(CEOBE_CARD);
+    const bond = () => ps.privateView().bonds.find(row => row.bondId === CEOBE_BOND);
+    assert.equal(match.hexPickAvailable(ps, hex), true);
+    assert.equal(diyPool(5, { data: ps.gd.raw }).includes(CEOBE_CHAR), false);
+    assert.equal(diyPool(6, { data: ps.gd.raw }).includes(CEOBE_CHAR), false);
+    assert.equal(ps.gd.visibleChess.includes(CEOBE_ID), false);
+    assert.equal(ps.acquireChess(CEOBE_ID, { source: 'ceobeHex', ignoreBan: true }), null);
+    assert.equal(bond(), undefined);
+    assert.equal(match.applyHex(ps, { round: 1, options: new Map([[ps.playerId, [hex]]]) }, 0), true);
+    const piece = ps.allChess().find(p => p.id === CEOBE_ID);
+    assert.ok(piece);
+    assert.equal(ps.acquireChess(CEOBE_ID, { source: 'ceobeHex', ignoreBan: true }), null);
+    const record = ps.gd.chess(CEOBE_ID);
+    assert.equal(record.tier, 1);
+    assert.deepEqual(record.bonds, [CEOBE_BOND, 'soloShip', 'emptyShip']);
+    assert.deepEqual(ps.loadoutFor(record), { skillIndex: 0, moduleId: null, potential: null, cultivate: null });
+    assert.equal(bond().count, 0);
+    assert.equal(bond().ceobeFoodTier, 1);
+    assert.equal(bond().ceobeFoodTasted, 0);
+    assert.deepEqual(ps.pieceView(piece).ceobeFood, { exp: 0, tasted: [], level: 1, tier: 1, levelExp: 0, nextExp: 5, futureBonus: 0, allBonus: 0 });
+    ps.hand[ps.hand.indexOf(piece)] = null;
+    ps.board.set('0,0', piece);
+    assert.equal(bond().count, 1);
+    assert.equal(bond().active, true);
+    piece.items.push({ id: 'chess_item_6_14_e_a' });
+    assert.equal(bond().active, false, '无我 removes the bond');
   } finally { match.dispose(); }
 });
 

@@ -48,6 +48,7 @@ import { registerExtensionMeta, extensionMetaOwner } from '../sim/content/extens
 import { registerAllMeta } from '../sim/content/index.js';
 import { registerBuiltins } from './builtinMeta.js';
 import { msg, dn } from '../../shared/i18n.js';
+import { ceobeFoodRecord } from '../../shared/ceobeFood.js';
 import { onGiftTicker } from './botEmotes.js';
 import { previewContext } from './preview.js';
 import { deriveSeed } from '../sim/rng.js';
@@ -790,6 +791,8 @@ export function makeCtx(m, ps, source, hook, ev = null, preview = null) {
       const il = ps.find(itemUid);
       const cl = ps.find(chessUid);
       if (!il || il.piece.kind !== 'item' || il.area === 'equipped' || !cl || cl.piece.kind !== 'chess' || cl.area === 'equipped') return false;
+      // This helper bypasses equip resolution; food must go through the consuming equip path.
+      if (ceobeFoodRecord(il.piece.id)) return false;
       ps._detach(il);
       ps._attach(cl.piece, il.piece);
       ps.checkItemMerges();

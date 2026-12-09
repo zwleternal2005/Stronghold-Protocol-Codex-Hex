@@ -4,7 +4,8 @@
 // the player state).
 
 import { itemProgress } from '../itemProgress.js';
-import { hexDeepSeaState, hexLateranoTwinsBondView, hexLateranoTwinsView, hexYanSeasonsBondView, hexYanSeasonsState, luckyRefreshStatus, yanSeasonsPromotedTier } from '../hexEffects.js';
+import { ceobeFoodBattleInput, ceobeFoodLevel, ceobeFoodState, cleanCeobeFoodStats, isCeobePiece } from '../../../shared/ceobeFood.js';
+import { hexCeobeBondView, hexDeepSeaState, hexLateranoTwinsBondView, hexLateranoTwinsView, hexYanSeasonsBondView, hexYanSeasonsState, luckyRefreshStatus, yanSeasonsPromotedTier } from '../hexEffects.js';
 import { itemShowTags, garrisonShowTags } from '../showTags.js';
 import { PHASE } from '../../../shared/constants.js';
 import { boardOrder, pieceDir } from '../board.js';
@@ -36,13 +37,18 @@ export class PlayerViews {
     // a summon wears its owner's outfit (tokenSkin).
     const skinId = p.kind === 'chess' ? this.skinFor(rec) : p.kind === 'token' ? this.tokenSkin(p) : null;
     const deepSea = p.kind === 'chess' && hexDeepSeaState(p.meta?.hexDeepSea);
+    const foodStats = p.kind === 'chess' && cleanCeobeFoodStats(p.meta?.ceobeFoodStats);
+    const state = isCeobePiece(p) ? ceobeFoodState(p.meta) : null;
+    const level = state ? ceobeFoodLevel(state.exp) : null;
     const v = {
       ...(deepSea ? { hexDeepSea: deepSea } : {}),
+      ...(state ? { ceobeFood: { ...state, ...level }, ceobeFoodBenefits: ceobeFoodBattleInput(p) } : {}),
+      ...(foodStats ? { ceobeFoodStats: foodStats } : {}),
       uid: p.uid,
       kind: p.kind,
       id: p.id,
       golden: !!(rec && rec.isGolden),
-      tier: yanSeasonsPromotedTier(p) ?? (rec && Number.isInteger(rec.tier) ? rec.tier : null),
+      tier: level?.tier ?? yanSeasonsPromotedTier(p) ?? (rec && Number.isInteger(rec.tier) ? rec.tier : null),
       items: p.kind === 'chess' ? (p.items || []).map((it) => ({ uid: it.uid, id: it.id, ...this._itemProgressView(it) })) : [],
       ...(p.kind === 'item' ? this._itemProgressView(p) : {}),
       // the live numbers of the record's {showtag_value_N} texts (§37.201, showTags.js) — only 规程 records carry them
@@ -182,7 +188,7 @@ export class PlayerViews {
       deployCap: this.deployCap,
       deployCount: this.deployCount,
       // + the mode-off bonds it has members of (`off: true`, the strip's grey 本局禁用 discs — bondsMeta.offBondCounts)
-      bonds: hexLateranoTwinsBondView(this, hexYanSeasonsBondView(this, bondList(this.gd, this.bondsView(), { full: true, tempLayers: this.tempLayers, off: offBondCounts(this.gd, this), effectOverrides: commandBondOverrides(this) })), lateranoTwins),
+      bonds: hexCeobeBondView(this, hexLateranoTwinsBondView(this, hexYanSeasonsBondView(this, bondList(this.gd, this.bondsView(), { full: true, tempLayers: this.tempLayers, off: offBondCounts(this.gd, this), effectOverrides: commandBondOverrides(this) })), lateranoTwins)),
       ...(lateranoTwins ? { lateranoTwins } : {}),
       ...(yanSeasons ? { yanSeasons: { kills: yanSeasons.kills } } : {}),
       ...(this.hexEffectState?.loneWolf ? { loneWolf: { damage: this.hexEffectState.loneWolf.damage } } : {}),

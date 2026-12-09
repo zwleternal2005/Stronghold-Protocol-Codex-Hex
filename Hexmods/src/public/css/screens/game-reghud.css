@@ -491,5 +491,5 @@
    58-unit disc); the active glyph is light on the pack's disc, as the theme previews show */
 .gm__bonds--pf .bond__core { background: var(--pf-bond-off) center / 129% 129% no-repeat; box-shadow: none; }
 .gm__bonds--pf .bond.is-active .bond__core { background: var(--pf-bond-on) center / 129% 129% no-repeat; box-shadow: none; }
-.gm__bonds--pf .bond.is-active:not(.bond--laterano-twins) .bond__icon { filter: brightness(0) invert(1); }
+.gm__bonds--pf .bond.is-active:not(.bond--laterano-twins):not(.bond--ceobe) .bond__icon { filter: brightness(0) invert(1); }
 .gm__bonds--pf .bond.is-active .bond__glyph { color: #fff; }

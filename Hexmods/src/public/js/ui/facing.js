@@ -13,6 +13,7 @@
 // 出售 +1 on any item, including equipped items (research 09 §5 / §6.5).
 
 import { GEO } from '../../../shared/constants.js';
+import { ceobeFoodRecord } from '../../../shared/ceobeFood.js';
 import { attackRangeGrid } from '../../../shared/loadoutRecord.js';
 import { N_ } from '../../../shared/i18n.js';
 
@@ -219,7 +220,11 @@ export function underframeActions(ctx, uid) {
   const p = e.piece;
   const onBoard = e.area === 'board';
   // The legacy destroy control sells every item piece for 1 fund, including equipped items.
-  if (p.kind === 'item') return itemDestroyable(ctx, uid) ? { retreat: false, sell: 1, destroy: true } : null;
+  if (p.kind === 'item') {
+    if (!itemDestroyable(ctx, uid)) return null;
+    return ceobeFoodRecord(p.id) ? { retreat: false, sell: null, destroy: true, discard: true }
+      : { retreat: false, sell: 1, destroy: true };
+  }
   if (p.kind === 'token') return onBoard ? { retreat: true, sell: null, destroy: false } : null;
   if (p.kind !== 'chess') return null;
   const override = Number.isFinite(p.sellPrice) ? p.sellPrice : ctx.getChess?.(p.id)?.sellPrice;

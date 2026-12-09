@@ -1,6 +1,6 @@
 // 仅记录策划元数据；不表示效果或出现规则已经实装。
 // 文案以《第一批海克斯池.xls》Sheet1 原文为准改写为完整可读句；数值与限制不得删改。
-import { LATERANO_TWINS_CARD, LATERANO_TWINS_UNLOCK_AMMO, LATERANO_TWINS_ELITE_AMMO, LATERANO_TWINS_LUCKY_AMMO } from './diy.js';
+import { CEOBE_CARD, LATERANO_TWINS_CARD, LATERANO_TWINS_UNLOCK_AMMO, LATERANO_TWINS_ELITE_AMMO, LATERANO_TWINS_LUCKY_AMMO } from './diy.js';
 
 export const LATERANO_TWINS_BULLETS_PER_LAYER = 2;
 export const LATERANO_TWINS_ATK_PER_LAYER = 0.01;
@@ -10,6 +10,7 @@ export const LATERANO_TWINS_PIERCE_PER_BULLET = 0.0025;
 export const LATERANO_TWINS_TRUE_PER_BULLET = 0.01;
 export const YAN_SEASONS_SPRING_MULTIPLIER = 2;
 export const YAN_SEASONS_REWARDS = Object.freeze([[35, '余'], [45, '黍'], [55, '夕']]);
+export const CEOBE_DELIVERY_CARD = '订餐服务';
 export const LONE_WOLF_CARD = '独行之狼';
 export const LONE_WOLF_CHAR = 'char_140_whitew';
 export const LONE_WOLF_DAMAGE = 40000;
@@ -31,7 +32,7 @@ export const HEX_IMPLEMENTED = Object.freeze(['安慰奖', '低阶调香', '众�
   '花到上头', '超前投资', '重奏之影', '余音护航', '偏科补课', '坚定风采+',
   '引火成书', '重锤回响', '背水一战', '海克斯装备集成',
   '越级调度', '技力传递', '少而精', '第四艺术', '名刀司命！', '花到上头++',
-  '魔王冠冕', '深海倾灭', '斑斓炎之四时', LATERANO_TWINS_CARD,
+  '魔王冠冕', '深海倾灭', '斑斓炎之四时', LATERANO_TWINS_CARD, CEOBE_CARD,
   // v0.1.6 幸运刷新 4 条 + 风险经济 1 条
   '幸运币', '奇迹中的幸运', '量贩式幸运', '幸运儿！', '老实赚钱很枯燥吧',
   // v0.1.7 新增 19 条
@@ -39,7 +40,8 @@ export const HEX_IMPLEMENTED = Object.freeze(['安慰奖', '低阶调香', '众�
   '我打电话叫人了', '内部推荐', '定向寻访', '清仓大促销', '装备返现', '招募返现', '千变万化',
   '永不后退', '收割生命', '动能射击', '驱逐警戒', '下雨了',
   // v0.2.1 新增 6 条（金 2 / 彩 4）
-  '夜莺', '不朽赐福', '战争交响曲', '万象', '无我', '多国外交政策', LONE_WOLF_CARD]);
+  '夜莺', '不朽赐福', '战争交响曲', '万象', '无我', '多国外交政策', LONE_WOLF_CARD,
+  CEOBE_DELIVERY_CARD]);
 
 export const HEX_CATALOG = [
   { name: '一阶增援', rarity: '银', effect: '获得四张一阶干员。', tags: ['增援', '经济'] },
@@ -89,7 +91,7 @@ export const HEX_CATALOG = [
   { name: '余音护航', rarity: '金', effect: '干员释放技能时获得技力条 × 100 的护盾值，可叠加，持续到战斗结束。', tags: ['战斗'] },
   { name: '偏科补课', rarity: '金', effect: '每个休整期结束时，层数最低的一个已激活且可叠层的盟约获得 8 层。若并列，按固定顺序仅选择一个。', tags: ['盟约', '叠层'] },
   { name: '坚定风采+', rarity: '金', effect: '每场战斗每名干员仅触发一次，生命首次低于 30% 时回复 80% 最大生命值，并减伤 20% 持续 3 秒。', tags: ['战斗', '治疗'] },
-  { name: '引火成书', rarity: '金', effect: '战斗开始时若炎盟约已激活，每名炎干员本场首次开启主动技能时，为炎增加 5 层。获得两个不同的炎干员（不超过当前调度中心等级）。', tags: ['盟约', '战力'], bond: '炎', logo: true },
+  { name: '引火成书', rarity: '金', effect: '战斗开始时若炎盟约已激活，每名炎干员本场首次开启主动技能时，为炎增加 5 层。获得至多两个不同的炎干员（不超过当前调度中心等级，候选不足时按实际数量发放）。', tags: ['盟约', '战力'], bond: '炎', logo: true },
   { name: '重锤回响', rarity: '金', effect: '你的维多利亚盟约每通过新的 25 层里程碑实际发放一件维多利亚装备时，额外获得 5 资金；每回合最多 3 次。获得两个不同的维多利亚干员（不超过当前调度中心等级）。', tags: ['盟约', '经济'], bond: '维多利亚', logo: true },
   { name: '背水一战', rarity: '金', effect: '每场战斗开始时，若你的玩家生命不高于本局初始生命的 50%，干员获得 25% 攻击力与 25% 最大生命加成，持续至本场战斗结束。', tags: ['战斗', '生存'] },
   { name: '海克斯装备集成', rarity: '金', effect: '每场战斗开始时，携带至少 2 件装备的干员获得 20% 攻击力与 15% 最大生命加成，持续至本场战斗结束。', tags: ['战斗', '装备'] },
@@ -165,6 +167,9 @@ export const HEX_CATALOG = [
     incompatibleWith: ['万象'] },
   { name: '多国外交政策', rarity: '彩', tags: ['特殊'],
     effect: '获得 2 名主盟约互不相同的干员（品阶不超过调度中心等级）；你每首次激活一个主盟约时，获得 1 个变形同构体和 1 件对应盟约的转职装备。休整期开始时若你已激活至少 5 个主盟约，将场上所有干员与装备进阶。' },
+  { name: CEOBE_CARD, rarity: '彩', logo: true, tags: ['特殊'], effect: '获得一张刻俄伯。' },
+  { name: CEOBE_DELIVERY_CARD, rarity: '金', tags: ['经济'],
+    effect: '立即获得 1 份随机食物，之后每个休整期开始时再获得 1 份。食物阶数为当前回合数的一半（向上取整，最低 1 阶，最高 6 阶）。' },
 ];
 
 /** 名称 → 盟约图标文件名（public/assets/bond/<file>.png）。

@@ -1599,6 +1599,9 @@ export class FxWiring {
     this.bounces.release(v);
   }
 
+  // The cast's slot changed before we dispatch its visual events.
+  resetSkillSlot(v) { this.skills.resetSlot(v); }
+
   /** b.ev ['skill', id, on] (SkillFx.skill): true when the official layer shows the skill (no procedural burst / aura). */
   skill(v, on) {
     if (!v || !this.idx) return false;

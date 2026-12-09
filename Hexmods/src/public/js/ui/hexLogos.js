@@ -1,7 +1,9 @@
 // 非盟约海克斯的专属图标（内联 SVG）。
 // 约定：40px 下必须可辨认 —— 描边 ≥2.6、元素不超过 6 个、每枚保留一个实心锚点。
 // 造型参考 Hextech 三形体系（方框定结构、菱形引导、圆形聚焦），与盟约图标同色系。
-// 带盟约的海克斯不使用本文件，改用 public/assets/bond 下的原始盟约图标。
+// 普通盟约类海克斯用 public/assets/bond 的原徽记；专属盟约可复用此处的 SVG。
+import { CEOBE_CARD } from '../../../shared/diy.js';
+
 const S = (w = 2.7) => `stroke="currentColor" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
 const F = 'fill="currentColor" stroke="none"';
 
@@ -464,6 +466,14 @@ export const HEX_LOGOS = Object.freeze({
     <circle cx="24" cy="10" r="2.2" ${F}/>
     <path d="M11 17c4 3 9 3 13 0 4 3 9 3 13 0v9c-4 3-9 3-13 0-4 3-9 3-13 0z" ${S(2.6)}/>
     <path d="M16 32v6M24 32v6M32 32v6" ${S(2.6)}/>`,
+
+  // 订餐服务：餐罩与提环，下沿两条速度线。
+  '订餐服务': `
+    <path d="M12 32c0-9 5-16 13-17h2c8 1 13 8 13 17H12ZM9 36h34M22 11a4 4 0 0 1 8 0M7 22h6M4 28h6" ${S(2.8)}/>`,
+
+  // 蜜饼：双尖耳蜜饼剪影，留空的眼鼻在小盟约盘上也可辨认。
+  [CEOBE_CARD]: `
+    <path d="M9 8Q10 6 12 8L18 13Q24 11 30 13L36 8Q38 6 39 8L41 22Q44 27 42 33Q39 42 24 43Q9 42 6 33Q4 27 7 22Z M12.5 24.5 18.5 26.5 16.5 30 12 28Z M35.5 24.5 29.5 26.5 31.5 30 36 28Z M19 33H29L24 38Z" ${F} fill-rule="evenodd"/>`,
 
   // 独行（soloShip）的棋塔与四向尖芒，叙拉古（siracusaShip）的尖翎与下侧叶饰。
   '独行之狼': `

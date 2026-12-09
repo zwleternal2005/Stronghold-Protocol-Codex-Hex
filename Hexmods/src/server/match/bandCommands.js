@@ -10,6 +10,7 @@
 // Exact server weights are still unavailable.
 
 import { ERR, PHASE } from '../../shared/constants.js';
+import { ceobeFoodBattleInput } from '../../shared/ceobeFood.js';
 import { fieldTile, inField, tileKey } from './board.js';
 import { bandMetaHandler } from '../sim/content/bands/meta.js';
 import { commandPlan, commandPassive } from './bandCommandEffects.js';
@@ -365,6 +366,7 @@ export function commandBattleInput(ps, units) {
         const rec = ps.gd.chess(p.id), lo = ps.loadoutFor(rec);
         reserves.push({
           uid: p.uid, kind: 'chess', chessId: p.id, row: unit.row, col: unit.col, dir: unit.dir,
+          ...ceobeFoodBattleInput(p),
           items: (p.items || []).map(i => i.id), skillIndex: lo.skillIndex, moduleId: lo.moduleId,
           ...(ps.diyPickOf(p.id) ? { diy: ps.diyPickOf(p.id) } : {}),
           ...(ps.fieldsStandIn(p.id) ? { standIn: true } : ps.cultivationFor(rec) || {}),

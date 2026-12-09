@@ -6,6 +6,8 @@
 // Installed on PlayerState.prototype by server/match/PlayerState.js (a method container: never instantiated; `this` is
 // the player state).
 
+import { CEOBE_FOOD_IDS, ceobeFoodBattleInput, ceobeFoodLevel, ceobeFoodState, ceobeFoodTier, isCeobePiece } from '../../../shared/ceobeFood.js';
+import { createRng, deriveSeed } from '../../sim/rng.js';
 import { boardOrder, pieceDir } from '../board.js';
 import { equippedItemProgress } from '../itemProgress.js';
 import { garrisonShowTags } from '../showTags.js';
@@ -37,6 +39,40 @@ export class PlayerRound {
     this.rollShop({ keepFrozen: true });
     this.shop.frozen = false;
     for (const s of this.shop.slots) if (s) s.frozen = false;
+    this.recompute();
+  }
+
+  /** Ownership includes the board, bench and temporary storage; bond activation is not required. */
+  _ownsCeobeFoodLevel(level) {
+    return this._chessLocations().some(({ piece }) => isCeobePiece(piece) && ceobeFoodLevel(ceobeFoodState(piece.meta).exp).level >= level);
+  }
+
+  /** Prep XP applies once per round, including to benched or temporarily stored Ceobe. */
+  grantCeobePrepXp(round) {
+    if (!Number.isSafeInteger(round) || round <= 0 || this._ceobeFoodXpRound === round) return;
+    this._ceobeFoodXpRound = round;
+    let changed = false;
+    for (const { piece } of this._chessLocations()) {
+      if (!isCeobePiece(piece)) continue;
+      const { exp, tasted } = ceobeFoodState(piece.meta);
+      (piece.meta ||= {}).ceobeFood = { exp: Math.min(Number.MAX_SAFE_INTEGER, exp + round), tasted };
+      if (ceobeFoodTier(piece) >= 4) this._ceobeFoodPermanentDiscount = true;
+      changed = true;
+    }
+    if (changed) this.recompute();
+  }
+
+  /** Grant as food, not as a shop purchase or a pooled equipment acquisition. */
+  grantCeobePrepFood(round) {
+    if (this._ceobeFoodGiftRound === round) return;
+    // Only ownership at the first entry into this round's prep qualifies.
+    this._ceobeFoodGiftRound = round;
+    if (!this._ownsCeobeFoodLevel(7)) return;
+    const rng = this._ceobeFoodGiftRng ??= createRng(deriveSeed(this.m.seed, `ceobe-food-gift:${this.seat}`));
+    for (let i = 0; i < 2; i++) {
+      const id = CEOBE_FOOD_IDS[Math.floor(rng() * CEOBE_FOOD_IDS.length)];
+      this.stow(this.newPiece('item', id), { allowTemp: true });
+    }
     this.recompute();
   }
 
@@ -180,7 +216,8 @@ export class PlayerRound {
     for (const { r, c, piece } of boardOrder(this.board)) {
       if (piece.kind === 'chess') {
         const u = { uid: piece.uid, kind: 'chess', chessId: piece.id, row: r, col: c, dir: pieceDir(piece), items: (piece.items || []).map((i) => i.id) };
-        const promotedTier = yanSeasonsPromotedTier(piece);
+        Object.assign(u, ceobeFoodBattleInput(piece));
+        const promotedTier = ceobeFoodTier(piece) ?? yanSeasonsPromotedTier(piece);
         if (promotedTier !== undefined) u.tier = promotedTier;
         const deepSea = deepSeaEnabled && hexDeepSeaState(piece.meta?.hexDeepSea);
         if (deepSea) u.hexDeepSea = deepSea;
@@ -260,7 +297,7 @@ export class PlayerRound {
       })),
       deviceOverrides: { ...this.deviceOverrides },
     };
-    // 规程 bench summons. Default tables have neither effect key, so the field is absent and the input stays as before.
+    // 规程 bench summons also need the stats of any fed hand piece they might deploy.
     const bench = regulationBench(this, deepSeaEnabled, bonds);
     if (bench) input.bench = bench;
     return input;
@@ -290,7 +327,9 @@ function boardNeedsBench(ps) {
 function regulationBench(ps, deepSeaEnabled, bonds) {
   const egirEffect = ps.gd.bond('egirShip')?.effectId;
   const egirSwitch = bonds.egirShip?.active && (commandBondOverrides(ps)[egirEffect] || egirEffect) === 'bondeffect_egir_2';
-  if (!deepSeaEnabled && !egirSwitch && !boardNeedsBench(ps)) return null;
+  // The Kazimierz switch normally needs only hand-piece IDs, but fed pieces also need their stat data.
+  const kazimierzFood = bonds.kazimierzShip?.active && ps.hand.some(p => Object.keys(ceobeFoodBattleInput(p)).length > 0);
+  if (!deepSeaEnabled && !egirSwitch && !kazimierzFood && !boardNeedsBench(ps)) return null;
   const bench = [];
   for (let i = 0; i < ps.hand.length; i++) {
     const piece = ps.hand[i];
@@ -301,6 +340,9 @@ function regulationBench(ps, deepSeaEnabled, bonds) {
       items: (piece.items || []).map((it) => it.id),
       bonds: pieceBonds(ps.gd, deepSeaEnabled ? piece : { ...piece, meta: { ...piece.meta, hexDeepSea: undefined } }, ps.m.rules),
     };
+    Object.assign(u, ceobeFoodBattleInput(piece));
+    const ceobeTier = ceobeFoodTier(piece);
+    if (ceobeTier !== undefined) u.tier = ceobeTier;
     const deepSea = deepSeaEnabled && hexDeepSeaState(piece.meta?.hexDeepSea);
     if (deepSea) {
       u.hexDeepSea = deepSea;

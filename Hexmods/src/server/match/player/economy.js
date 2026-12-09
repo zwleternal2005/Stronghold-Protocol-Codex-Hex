@@ -7,12 +7,14 @@
 import { ERR, PHASE, layerGainRoom } from '../../../shared/constants.js';
 import { TARGETED_DRAFT_CHANCES } from '../../../shared/globalSettings.js';
 import { ruleOption } from '../../../shared/plugins/rules.js';
+import { ceobeFoodRecord, randomCeobeFood, rollCeobeFood } from '../../../shared/ceobeFood.js';
+import { createRng, deriveSeed } from '../../sim/rng.js';
 import { freeSlot } from '../board.js';
 import { computeBonds } from '../bondsMeta.js';
 import { OK, fail } from './common.js';
 import { syncCommand } from '../bandCommands.js';
 import { hexBlocksSellFunds, grantHexDeepSeaItems, hexRefreshSurcharge, resetLuckyBulkChance, rollLuckyRefresh,
-  hexAllowsDebt, hexDebtFloor, hexPiggyItemId, DEBT_FLOOR, hexPriceAdjust, markHexBought, applyHexLevelUp } from '../hexEffects.js';
+  hexAllowsDebt, hexCeobeBondActive, hexDebtFloor, hexPiggyItemId, DEBT_FLOOR, hexPriceAdjust, markHexBought, applyHexLevelUp } from '../hexEffects.js';
 
 export class PlayerEconomy {
   canAfford(n) {
@@ -106,9 +108,19 @@ export class PlayerEconomy {
     return add;
   }
 
+  _foodShopBasePrice(slot, food) {
+    const base = slot.luckyFood ? Math.ceil(food.price / 2) : food.price;
+    return Math.max(0, base - (this._ceobeFoodPermanentDiscount ? 1 : 0));
+  }
+
   /** Effective price of a shop slot after onPrice modifiers (never negative). */
   priceOf(slot) {
     if (!slot) return 0;
+    const food = slot.kind === 'item' && ceobeFoodRecord(slot.id);
+    if (food) {
+      const discount = this._ceobeFoodDiscountRound !== this.m.round && this._ownsCeobeFoodLevel(2);
+      return Math.max(0, this._foodShopBasePrice(slot, food) - (discount ? 1 : 0));
+    }
     const hexAdj = hexPriceAdjust(this, slot);
     const ev = { slot, kind: slot.kind, id: slot.id, price: slot.basePrice };
     this.m.dispatch(this, 'onPrice', ev, { quiet: true });
@@ -154,32 +166,39 @@ export class PlayerEconomy {
    * picks, so spending the charge on it and marking that row special cannot be right. `refreshSeq` still
    * advances, because the row is new. 佩佩's `specialRefreshCharges` is a different counter and is not read
    * here (`markSpecialRefresh` runs only from that band's own manual-refresh hook).
+   * When deferFood is set, return eligible natural slot references for processing after the refresh hooks.
    */
-  rollShop({ keepFrozen = false, skipBondRefresh = false } = {}) {
-    if (this._consumeTestShop()) return;
+  rollShop({ keepFrozen = false, skipBondRefresh = false, deferFood = false } = {}) {
+    if (this._consumeTestShop()) return null;
     this.shop.luckyKind = null;
     const { chess: nChess, item: nItem } = this.gd.shopSlots(this.shop.level);
     const old = this.shop.slots;
     const layout = this.shop.layout || { chess: old.length, item: 0 };
     const oldChess = old.slice(0, layout.chess);
     const oldItems = old.slice(layout.chess);
-    const keep = (s, kind) => (keepFrozen && s && s.kind === kind && !s.sold && s.frozen ? { ...s } : null);
-    // frozen slots keep their position; sold / empty / unfrozen positions are rerolled
+    const keep = (s, kind) => (keepFrozen && s && (s.ceobeFoodOriginal?.kind ?? s.kind) === kind && !s.sold && s.frozen ? { ...s } : null);
+    // 食物占用下方干员的原位：和普通卡一样逐格冻结保留、多份可以同时存在。
     const slots = [];
     const fresh = new Set();
+    const natural = new Map();
     for (let i = 0; i < nChess; i++) {
       const kept = keep(oldChess[i], 'chess');
       if (kept) slots.push(kept);
-      else { slots.push(this._rollChessSlot()); fresh.add(i); }
+      else {
+        const slot = this._rollChessSlot();
+        slots.push(slot);
+        fresh.add(i);
+        if (slot) natural.set(i, slot);
+      }
     }
     for (let i = 0; i < nItem; i++) slots.push(keep(oldItems[i], 'item') ?? this._rollItemSlot());
     this.shop.slots = slots;
     this.shop.layout = { chess: nChess, item: nItem };
-    this._applyTargetedDraft(fresh, nChess);
+    const directed = this._applyTargetedDraft(fresh, nChess);
     const special = skipBondRefresh ? false : this._applyBondRefresh(fresh, nChess);
-    // 老实赚钱很枯燥吧：每个休整期的首次刷新固定出现 5 个免费驮兽。
-    this._applyBoringMoneyShop();
-    for (const s of slots) if (s) s.frozen = this.shop.frozen;
+    const boring = this._applyBoringMoneyShop();
+    const foodCandidates = skipBondRefresh || directed || special || boring ? null : natural;
+    for (const s of this.shop.slots) if (s) s.frozen = this.shop.frozen;
     // Every real roll is a new shop row: the client's slots panel plays its refresh animation only when
     // this sequence changes (C# AutoChessStylizedShopSlotsPanel.Render). `specialRefresh` is this roll's
     // one-shot marker; the charge it spends is the bondRefresh queue (`_applyBondRefresh`), never 佩佩's
@@ -190,7 +209,23 @@ export class PlayerEconomy {
     // alternative and neither has an official source.]
     this.shop.refreshSeq = (Number(this.shop.refreshSeq) || 0) + 1;
     this.shop.specialRefresh = !!special;
+    if (!deferFood && foodCandidates?.size) this._rollCeobeFood(foodCandidates);
     this.dirty();
+    return foodCandidates;
+  }
+
+  /** Only fresh natural chess draws that survived any refresh effects can be covered with food. */
+  _rollCeobeFood(candidates) {
+    if (!candidates?.size || this.shop.specialRefresh || !hexCeobeBondActive(this)) return;
+    const { slots } = this.shop;
+    for (const [index, original] of candidates) {
+      if (slots[index] !== original || original.kind !== 'chess' || original.sold || original.fixed) continue;
+      // Keep normal shop, lucky, and other players' food rolls on separate seeded streams.
+      const rng = this._ceobeFoodRng ??= createRng(deriveSeed(this.m.seed, `ceobe-food:${this.seat}`));
+      const record = rollCeobeFood(this.gd.tierOf(original.id), rng);
+      if (!record) continue;
+      slots[index] = this._luckySlot('item', record.id, record.price, { ceobeFoodOriginal: original, frozen: original.frozen });
+    }
   }
 
   /**
@@ -217,6 +252,7 @@ export class PlayerEconomy {
       if (!id) continue;
       this.shop.slots[i] = { kind: 'chess', id, basePrice: this.gd.chessPrice(id), frozen: false, sold: false };
     }
+    return true;
   }
 
   /**
@@ -459,15 +495,16 @@ export class PlayerEconomy {
     return id ? this._luckySlot('chess', id, price, { fixed: true }) : null;
   }
 
-  /** 20/20/20/15/10/10/5 的档位抽取。 */
+  /** 18/18/19/15/10/10/5/5：只从原先最高的三档调出 5%。 */
   _luckyOutcome() {
     const roll = this.m.rngShop() * 100;
-    if (roll < 20) return 'free3';
-    if (roll < 40) return 'elite';
-    if (roll < 60) return 'morph';
-    if (roll < 75) return 'tier5';
-    if (roll < 85) return 'tier6';
-    if (roll < 95) return 'piggy';
+    if (roll < 18) return 'free3';
+    if (roll < 36) return 'elite';
+    if (roll < 55) return 'morph';
+    if (roll < 70) return 'tier5';
+    if (roll < 80) return 'tier6';
+    if (roll < 90) return 'piggy';
+    if (roll < 95) return 'food';
     return 'glitch';
   }
 
@@ -485,16 +522,21 @@ export class PlayerEconomy {
 
   /**
    * 生成一次幸运商店（整店替换）。同一档位抽一次，再逐格填内容；抽空的位置退回普通抽取，不留空位。
-   * @returns {string} 本次档位键（'free3'|'elite'|'morph'|'tier5'|'tier6'|'piggy'|'glitch'）
+   * @returns {string} 本次档位键（'free3'|'elite'|'morph'|'tier5'|'tier6'|'piggy'|'food'|'glitch'）
    */
   rollLuckyShop() {
-    const total = this._luckyShopTotal();
     const kind = this._luckyOutcome();
+    const total = kind === 'food' ? 6 : this._luckyShopTotal();
     const bonds = this._luckyBondRank();
     // 3 阶起步；调度中心未达 3 级时也只出 3 阶（用户口径）
     const maxTier = Math.max(3, Math.min(6, this.shop.level));
     const slots = new Array(total).fill(null);
-    if (kind === 'free3') {
+    if (kind === 'food') {
+      for (let i = 0; i < total; i++) {
+        const food = randomCeobeFood(i + 1, this.m.rngShop);
+        slots[i] = this._luckySlot('item', food.id, Math.ceil(food.price / 2), { luckyFood: true, strikePrice: food.price });
+      }
+    } else if (kind === 'free3') {
       for (let i = 0; i < total; i++) {
         slots[i] = i === total - 1
           ? (this._luckySlot('item', this._luckyItemPick({ minTier: 3 })) || this._luckyFreeSlot(maxTier))
@@ -600,7 +642,22 @@ export class PlayerEconomy {
     if (!this.canAfford(price)) return fail(ERR.NO_FUNDS);
     const handFull = this.equipHand ? this.handSlot(slot.kind) < 0 : freeSlot(this.hand) < 0;
     let piece;
-    if (slot.kind === 'chess') {
+    const food = slot.kind === 'item' && ceobeFoodRecord(slot.id);
+    if (food) {
+      const original = slot.ceobeFoodOriginal;
+      if (!slot.luckyFood && original?.kind !== 'chess') return fail(ERR.BAD_TARGET);
+      if (handFull) return fail(ERR.HAND_FULL);
+      // Do not pass food to acquireItem or equipment purchase effects: it is not pool stock or equipment.
+      piece = this.newPiece('item', food.id);
+      if (!this.stow(piece, { allowTemp: false })) return fail(ERR.HAND_FULL);
+      if (price < this._foodShopBasePrice(slot, food)) this._ceobeFoodDiscountRound = this.m.round;
+      this.spend(price);
+      slot.sold = true;
+      if (original) {
+        original.frozen = slot.frozen;
+        this.shop.slots[slotIdx] = original;
+      }
+    } else if (slot.kind === 'chess') {
       const rec = this.gd.chess(slot.id);
       // a DIY slot sells only as this player's own 自选 piece (a slotted slot's record carries `diyFor`)
       const ignoreBan = slot.fixed === true || slot.ignoreBan === true;
@@ -627,7 +684,7 @@ export class PlayerEconomy {
     }
     this.stats.buys++;
     this.round.buys++;
-    this.m.dispatch(this, 'onBuy', { piece, slot, price, kind: slot.kind });
+    if (!food) this.m.dispatch(this, 'onBuy', { piece, slot, price, kind: slot.kind });
     this._afterSpend(price, 'buy');
     this.recompute();
     return OK;
@@ -649,12 +706,15 @@ export class PlayerEconomy {
     // 幸运刷新：库存直接生效；否则由幸运儿 / 量贩式幸运 / 奇迹中的幸运决定这次是否变成幸运刷新
     const verdict = charge ? { lucky: true, source: 'stock' } : rollLuckyRefresh(this.m, this, { free });
     if (charge) resetLuckyBulkChance(this);
+    let foodCandidates = null;
     if (verdict.lucky) this.rollLuckyShop();
-    else this.rollShop({ keepFrozen: false });
+    else foodCandidates = this.rollShop({ deferFood: true });
     this.stats.refreshes++;
     this.round.refreshes++;
     this.m.dispatch(this, 'onRefresh', { slots: this.shop.slots, free: free || charge, price, lucky: !!verdict.lucky, luckySource: verdict.source || null });
     this._afterSpend(price, 'refresh');
+    // Effects may replace a slot or mark the whole refresh special; inspect the final row before rolling food.
+    if (foodCandidates?.size) this._rollCeobeFood(foodCandidates);
     this.dirty();
     return OK;
   }

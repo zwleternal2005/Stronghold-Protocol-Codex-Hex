@@ -11,6 +11,7 @@ import { PHASE } from '../../../shared/constants.js';
 import { msg, dn } from '../../../shared/i18n.js';
 import { checkLoadout, checkLoadoutOps, cultivationCharIds, checkNotOwned, resolveLoadout, charPotentialChanges, checkSkinSelection, operatorCharIds } from '../../../shared/protocol.js';
 import { cultivationOf } from '../../../shared/potential.js';
+import { CEOBE_ID } from '../../../shared/diy.js';
 import { tileKey, boardOrder } from '../board.js';
 import { TEMP_SIZE } from './common.js';
 
@@ -211,6 +212,7 @@ export class PlayerBasics {
    * a DIY slot: shared/protocol.js checkLoadout).
    */
   loadoutFor(chessRecord) {
+    if (chessRecord?.chessId === CEOBE_ID) return { skillIndex: 0, moduleId: null, potential: null, cultivate: null };
     if (this.fieldsStandIn(chessRecord)) {
       return { ...resolveLoadout(null, this.gd.standIn(chessRecord.chessId), (id) => this.gd.standIn(id) || this.gd.chess(id)), potential: null, cultivate: null };
     }

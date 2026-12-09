@@ -51,6 +51,18 @@ export function absoluteRangeKeys(grid, r, c, dir, extend = 0) {
 // extendedGrid(grid, extend): the relative form of absoluteRangeKeys' rangeExtend — one implementation with the card's
 // record range (shared/loadoutRecord.js attackRangeGrid), re-exported here for the battle (Battle._refreshRange).
 export { extendedGrid } from '../../shared/loadoutRecord.js';
+import { extendedGrid } from '../../shared/loadoutRecord.js';
+
+/** Expand an attack grid by one tile in all eight directions after applying forward reach. */
+export function outerRingGrid(grid, extend = 0) {
+  const cells = extend > 0 ? extendedGrid(grid, extend) : grid;
+  const unique = new Map();
+  for (const [r, c] of cells) for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+    const tile = [r + dr, c + dc];
+    unique.set(`${tile[0]},${tile[1]}`, tile);
+  }
+  return [...unique.values()];
+}
 
 /** Tile key of a unit's current position (rounded half to even, as body.js). */
 export function tileKeyOf(u) {

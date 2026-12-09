@@ -42,6 +42,7 @@ import { regLook, regulationCharacter, regChromeUrls, regChromeStyle, regChromeT
 import { usePrefabPack } from './prefab/view.js';
 import { t } from '../../../shared/i18n.js';
 import { itemText } from './showTags.js';
+import { ceobeFoodRecord } from '../../../shared/ceobeFood.js';
 
 const cx = (...p) => p.flat().filter(Boolean).join(' ');
 
@@ -138,13 +139,13 @@ function regBondLine(bonds, offBonds, style = null, maskGlyph = false) {
 /** Data lookups (merge progress / target, the loadout; shopBlockReason ignores them — a full hand refuses every purchase). */
 const LOOKUPS = { getChess: (id) => data.lookup('chess', id), getItem: (id) => data.lookup('items', id) };
 
-/** Existing cards own their kind; layout describes only empty positions. Keep the original buy indices. */
+/** Food uses the card it covers' chess lane; other populated slots keep their own kind. Preserve buy indices. */
 export function splitShopSlots(slots, layout = null) {
   const chess = [], item = [];
   slots.forEach((s, i) => {
     const kind = s?.kind === 'item' || s?.kind === 'chess' ? s.kind
       : layout && i >= layout.chess && i < layout.chess + layout.item ? 'item' : 'chess';
-    (kind === 'item' ? item : chess).push({ s, i });
+    (kind === 'item' && !ceobeFoodRecord(s?.id) ? item : chess).push({ s, i });
   });
   return { chess, item };
 }

@@ -237,14 +237,14 @@ import { SharedPool, SharedItemPool, drawDisabledBonds } from './pool.js';
 import { PlayerState } from './PlayerState.js';
 import { applyHexEffect, bondHexDisabled, eligibleGift, hexLoneWolfAvailable, hexSeasonRewardsAvailable, hexYanSeasonsBlocked, lowSupplyAvailable } from './hexEffects.js';
 import { HEX_IMPLEMENTED, LONE_WOLF_CARD } from '../../shared/hexCatalog.js';
-import { LATERANO_TWINS_CARD } from '../../shared/diy.js';
+import { CEOBE_CARD, LATERANO_TWINS_CARD } from '../../shared/diy.js';
 
 const combatHexes = new Set(['安慰奖', '低阶调香', '众志合一', '众志合一+', '众志合一++',
   // v0.1.3 战斗内生效
   '空装上阵', '备用电容', '热身完毕', '结阵', '坚定风采', '坚定风采+', '余音护航',
   '引火成书', '背水一战', '海克斯装备集成', '技力传递', '少而精', '第四艺术', '名刀司命！', '深海倾灭']);
 const instantHexes = new Set(HEX_IMPLEMENTED.filter(name => !combatHexes.has(name)
-  || ['安慰奖', '众志合一++', '第四艺术', '名刀司命！'].includes(name)));
+  || ['安慰奖', '众志合一++', '引火成书', '第四艺术', '名刀司命！'].includes(name)));
 const bondHexIds = { '奇迹！': 'miraShip', '真正的奇迹！': 'miraShip', '真知灼见': 'visiShip',
   '华尔街之狼': 'investShip', '不再孤独': 'soloShip', '屠宰与手术': 'preciShip', '愈合于铿锵战火': 'docShip' };
 
@@ -257,7 +257,7 @@ function hexAvailable(match, ps, card) {
   if (card.squad) return squadAvailable(match, ps, card);
   if (!combatHexes.has(card.name) && !instantHexes.has(card.name)) return false;
   if (!hexSeasonRewardsAvailable(ps.gd, card.name)) return false;
-  if (card.name === LATERANO_TWINS_CARD) return !match.bondChoiceOpen();
+  if (card.name === CEOBE_CARD || card.name === LATERANO_TWINS_CARD) return !match.bondChoiceOpen();
   if (card.name === LONE_WOLF_CARD) return !match.bondChoiceOpen() && hexLoneWolfAvailable(ps.gd);
   if (card.name === '维多利亚的低级补给') return lowSupplyAvailable(match, ps);
   if (card.name === '随机白银' || card.name === '随机黄金') return eligibleGift(match, ps, card).length > 0;

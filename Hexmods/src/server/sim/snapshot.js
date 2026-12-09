@@ -29,6 +29,8 @@ const r1 = (v) => Math.round(v * 10) / 10;
 /** Static per-unit info sent on spawn / in m.field. */
 export function unitInfo(u) {
   const d = u.def || {};
+  const rotates = !!u.kit?.skillRotation;
+  const skillIndex = rotates ? u.skill?.def?.index ?? d.skill?.index : d.skill?.index;
   const interval = u.s?.interval;
   const atkInterval = Number.isFinite(interval) && interval > 0 ? Math.round(interval * 1000) / 1000 : undefined;
   // Seed from the first published value, before a later buff can change the interval.
@@ -68,8 +70,9 @@ export function unitInfo(u) {
     // view built mid-battle (fieldMeta — a watched teammate's field, 联防 observers, a reconnect) starts on that clip set
     form: typeof u.form === 'string' ? u.form : undefined,
     uid: u.uid ?? undefined,
-    // DESIGN §16: the equipped skill's index (the renderer / audio pick that skill's Spine clip and sound)
-    skillIndex: u.side === 'ally' && Number.isInteger(d.skill?.index) ? d.skill.index : undefined,
+    // The equipped skill (live slot for rotating kits), for Spine, VFX and sound when joining mid-battle.
+    skillIndex: u.side === 'ally' && Number.isInteger(skillIndex) ? skillIndex : undefined,
+    ...(rotates && u.skill?.active ? { skillActive: true } : {}),
     // an ally whose skill is an ammo magazine: the renderer shows it as the segmented bar under the HP bar (b.snap `ammo`) and
     // draws no sustained skill aura for it — known from the unit's first appearance, before any snapshot or skill event
     ammoSkill: u.side === 'ally' && u.skill?.kind === 'ammo' ? true : undefined,

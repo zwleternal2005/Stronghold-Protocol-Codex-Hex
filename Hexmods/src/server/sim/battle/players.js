@@ -10,12 +10,78 @@ import { SkillRuntime } from '../skills.js';
 import { resolveProfile } from '../professions.js';
 import { normalizeToken } from '../simdata.js';
 import { isPotential, isCultivate } from '../../../shared/potential.js';
-import { YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID } from '../../../shared/diy.js';
+import { CEOBE_FOOD_SKILL_ATTACK_GAIN, ceobeFoodBonds, cleanCeobeFoodStats } from '../../../shared/ceobeFood.js';
+import { CEOBE_ID, YAN_SEASONS_CHONGYUE_ID, LATERANO_TWINS_ANGEL_ID, LATERANO_TWINS_ANGEL_ELITE_ID } from '../../../shared/diy.js';
 import { setupUnitKit } from '../content/index.js';
+import { hasHp } from '../attack.js';
 import { installTraitAttackSpeed } from '../content/traitMods.js';
 import { installHexBattleHooks, applyHexDeepSeaUnit, initHexDeepSeaPlayer, applyYanSeasonsUnit, applyLateranoTwinsUnit } from './hexmods.js';
 import { applyEndlessGiftUnit } from './endlessGift.js';
 import { clone } from './util.js';
+
+function promotedBattleDef(def, chessId, tier) {
+  if (chessId === CEOBE_ID && Number.isInteger(tier) && tier >= 2 && tier <= 7) {
+    return { ...def, tier, bonds: [...new Set([...(def.bonds ?? []), ...ceobeFoodBonds(tier)])] };
+  }
+  return chessId === YAN_SEASONS_CHONGYUE_ID && tier === 7 ? { ...def, tier: 7 } : def;
+}
+
+function installCeobeFood(battle, unit, input) {
+  if (unit.def?.id === CEOBE_ID && input.ceobeFoodCollection === true) unit.mem.ceobeFoodCollection = true;
+  const { atkPctPerEquip = 0, atkPctDuringSkill = 0, lowHpDamagePct = 0, ...mods } = cleanCeobeFoodStats(input.ceobeFoodStats) ?? {};
+  // Stat entries already include the box boost; only the fixed values attached to flags need scaling here.
+  const allScale = 1 + (Number.isFinite(input.ceobeFoodBoost) ? Math.max(0, input.ceobeFoodBoost) : 0);
+  const scaleOf = (key) => {
+    const bonus = input.ceobeFoodSpecialBonuses?.[key];
+    return allScale * (1 + (bonus === 0.10 || bonus === 0.20 ? bonus : 0));
+  };
+  // Equipment is fixed in a battle loadout; consumed food never occupies a slot or counts as equipment.
+  if (atkPctPerEquip && unit.items.length) mods.atkPct = (mods.atkPct ?? 0) + atkPctPerEquip * unit.items.length;
+  if (Object.keys(mods).length) battle.addBuff(unit, { key: 'item:ceobeFood:stats', persist: true, allowDead: true, mods });
+  if (atkPctDuringSkill) unit.mem.ceobeFoodAtkPctDuringSkill = atkPctDuringSkill;
+  if (lowHpDamagePct > 0) {
+    // damageOutput sees the resolved enemy (not the aimed-at tile) and precedes HP loss. Gauge hits bypass it.
+    battle.on('damageOutput', (ctx) => {
+      const { source, target } = ctx;
+      if (source === unit && target?.side === 'enemy' && target.hp < target.s.maxHp * 0.5) ctx.amount *= 1 + lowHpDamagePct;
+    }, { owner: unit });
+  }
+  if (input.ceobeFoodElementImmune === true) {
+    battle.on('elementHit', ({ target, dmg }) => {
+      if (target === unit) dmg.cancel = true;
+    }, { owner: unit });
+  }
+  if (input.ceobeFoodBurn === true) {
+    const tag = 'item:ceobeFood:burn';
+    const burnRatio = 0.02 * scaleOf('ceobeFoodBurn');
+    battle.on('damageApplied', ({ source, target, amount, dmg }) => {
+      if (source !== unit || target?.side !== 'enemy' || !hasHp(target) || dmg?.tags?.includes(tag)) return;
+      battle.dealElementDamage({ source: unit, target, element: 'burn', amount: amount * burnRatio, tags: [tag] });
+    }, { owner: unit });
+  }
+  if (input.ceobeFoodDeployShield === 1) {
+    const layers = Math.min(100, scaleOf('ceobeFoodDeployShield'));
+    const whole = Math.floor(layers);
+    const fraction = layers - whole;
+    battle.on('deploy', ({ unit: deployed, move }) => {
+      if (deployed !== unit || move) return;
+      // Shield consumption is discrete; roll the fractional last layer once per real deployment.
+      const shieldHits = whole + (fraction > 0 && battle.rng() < fraction ? 1 : 0);
+      battle.addBuff(unit, { key: 'item:ceobeFood:deployShield', shieldHits, visible: true });
+    }, { owner: unit });
+  }
+  if (input.ceobeFoodRepeatSkill === true) unit.mem.ceobeFoodRepeatScale = scaleOf('ceobeFoodRepeatSkill');
+  if (input.ceobeFoodSkillAttack === true) {
+    const gain = CEOBE_FOOD_SKILL_ATTACK_GAIN * scaleOf('ceobeFoodSkillAttack');
+    let attacks = 0;
+    battle.on('attack', ({ attacker, targets, isSkill }) => {
+      const skill = unit.skill;
+      if (attacker !== unit || !unit.alive || !unit.deployed || !targets.length || !skill?.active || !(skill.isTimed || isSkill)) return;
+      battle.addBuff(unit, { key: 'item:ceobeFood:skillAttack', persist: true,
+        mods: { atkPct: ++attacks * gain } });
+    }, { owner: unit });
+  }
+}
 
 export class BattlePlayers {
   _addPlayer(p) {
@@ -156,6 +222,7 @@ export class BattlePlayers {
       if (!def) { this.log(`unknown token ${inp.tokenId}`); return null; }
       // 召唤物皮肤 (docs/SKINS.md): a summon wears the appearance its owner's outfit brings (Unit.skin, display only).
       const u = this._makeAlly(ps, def, 'token', r, c, { uid: inp.uid, ownerUnit: owner, dir, skin: owner?.skin ?? null, mods: inp.mods });
+      installCeobeFood(this, u, inp);
       u.carry = inp.carryState ?? null;
       return u;
     }
@@ -172,7 +239,7 @@ export class BattlePlayers {
     const baseDef = this.data.getChess(inp.chessId, lo);
     if (!baseDef) { this.log(`unknown chess ${inp.chessId}${lo.diy ? ' (illegal 自选 pick)' : ''}`); return null; }
     // Promotion carries into this field only; never mutate the shared definition or recalculate the base stats.
-    const def = inp.chessId === YAN_SEASONS_CHONGYUE_ID && inp.tier === 7 ? { ...baseDef, tier: 7 } : baseDef;
+    const def = promotedBattleDef(baseDef, inp.chessId, inp.tier);
     // a DIY slot has no body of its own (甄选干员): it fights only as a 自选 piece (its `diy` pick)
     if (def.raw?.isDiy && !def.diyFor) { this.log(`自选 slot ${inp.chessId} without a pick`); return null; }
     const u = this._makeAlly(ps, def, 'op', r, c, { uid: inp.uid, dir, skin: inp.skin, mods: inp.mods });
@@ -183,6 +250,7 @@ export class BattlePlayers {
     }
     if (inp.commandLayerCapBonus > 0) u.commandLayerCapBonus = inp.commandLayerCapBonus;
     u.items = [...(inp.items ?? [])];
+    installCeobeFood(this, u, inp);
     applyHexDeepSeaUnit(this, u, inp);
     if (inp.itemProgress) u.itemProgress = inp.itemProgress.map(p => ({ ...p }));
     if (inp.garrisonTags) u.garrisonTags = structuredClone(inp.garrisonTags);
@@ -256,6 +324,12 @@ export class BattlePlayers {
     const u = this._makeAlly(ps, def, 'op', row, col, { uid: opts.uid ?? null, dir, skin: opts.skin ?? null });
     if (opts.stats) for (const [k, v] of Object.entries(opts.stats)) if (Number.isFinite(v)) u.base[k] = v;
     if (Array.isArray(opts.items)) u.items = opts.items.slice();
+    // The bond's bench switch provides the owned piece's UID but not its battle input.
+    const bench = ps.input.bench;
+    if (opts.uid != null && Array.isArray(bench)) {
+      const piece = bench.find(p => p?.uid === opts.uid && p.chessId === chessId);
+      if (piece) installCeobeFood(this, u, piece);
+    }
     this._setupUnit(u, opts.kit ?? null);
     if (!this._deploy(u, { initial: false })) {
       u.removed = true;

@@ -51,6 +51,8 @@ export class MatchPrep {
       for (const result of advanceHexEffects(this, ps, 'prepStart')) {
         if (result.status !== 'applied') this.reportError('hex', new Error(`海克斯效果未完整执行: ${ps.playerId} ${result.name} ${result.reason || result.status}`));
       }
+      ps.grantCeobePrepXp(this.round);
+      ps.grantCeobePrepFood(this.round);
     }
     // solo / single-human matches: untimed (soloUntimed); co-op: the round's prepTime
     const secs = this.soloUntimed ? null : this.gd.prepTime(this.round);

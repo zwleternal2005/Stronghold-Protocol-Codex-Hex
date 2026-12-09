@@ -39,7 +39,7 @@ import { itemText, garrisonText } from './showTags.js';
 import { BondTimers } from './bondTimers.js';
 import { bondHexEffects } from './gameLogic/bonds.js';
 import { bondDisplay } from './bondStrip.js';
-import { useEffect, useMemo } from '../../vendor/hooks.module.js';
+import { useEffect, useId, useMemo, useState } from '../../vendor/hooks.module.js';
 import { html, Icon, TierChip, MicroLabel, Button, confirmDialog, useTicker } from './components.js';
 import { OperatorImage, Img, RichText, UnitThumb, BondGlyph, GIcon, diyToken, TokenAvatar } from './gameComponents.js';
 import { attackInterval, rangeGridBox, fmtNum, tileKey, chessLoadout, nextThreshold, briefingBondTip, pieceBondIds, grantedBonds, morphPairings, ownStandIn, standInOf, standInLoadout, standInLabel, standInTip, standInForText, ownDiyRecord, ownDiyPick, diyRecordFor, pickGetter, unitPick, unitCultivation } from './gameLogic.js';
@@ -49,12 +49,17 @@ import {
   YAN_SEASONS_BOND, YAN_SEASONS_CHONGYUE_ID,
   LATERANO_TWINS_BOND, LATERANO_TWINS_LEMUEN_CHAR, LATERANO_TWINS_ANGEL_ID,
   LATERANO_TWINS_UNLOCK_AMMO, LATERANO_TWINS_ELITE_AMMO, LATERANO_TWINS_LUCKY_AMMO,
+  CEOBE_BOND, CEOBE_ID,
 } from '../../../shared/diy.js';
 import { LONE_WOLF_CARD, LONE_WOLF_CHAR, LONE_WOLF_DAMAGE, YAN_SEASONS_REWARDS } from '../../../shared/hexCatalog.js';
 
 import { abilityRows } from './abilityLines.js';
 import { data } from '../data.js';
 import { equipmentCapacity } from '../../../shared/itemRules.js';
+import {
+  CEOBE_FOOD_CONFIG, CEOBE_FOOD_IDS, CEOBE_FOOD_REPEAT_CHANCE, CEOBE_FOOD_SKILL_ATTACK_GAIN,
+  ceobeFoodLevel, ceobeFoodSlotCount,
+} from '../../../shared/ceobeFood.js';
 import { attackRangeGrid } from '../../../shared/loadoutRecord.js';
 import { SKILL_SUMMON_START_DEPLOY } from '../../../shared/constants.js';
 import { moduleBadge, fullTraitText } from './loadoutModel.js';
@@ -443,6 +448,142 @@ function ItemProgress({ progress }) {
   return label ? html`<p class="ditem__progress">${t('出售干员')} <strong>${label}</strong></p>` : null;
 }
 
+// Snapshot progress and benefits are independent: the stat deltas have already been scaled by the server.
+const CEOBE_BOND_MILESTONES = [
+  [4, ['灵巧', '迅捷']],
+  [5, ['不屈', '坚守']],
+  [6, ['精准', '奥术']],
+];
+const CEOBE_FOOD_STAT_LABELS = [
+  ['atkFlat', '攻击力'], ['atkPct', '攻击力', '%'], ['atkFinal', '最终攻击力'],
+  ['hpFlat', '最大生命值'], ['hpPct', '最大生命值', '%'],
+  ['defFlat', '防御力'], ['defPct', '防御力', '%'], ['resFlat', '法术抗性'], ['resPct', '法术抗性', '%'],
+  ['aspd', '攻击速度'], ['aspdPct', '攻击速度', '%'], ['batPct', '基础攻击间隔', '%'],
+  ['hpRegenRatio', '回复最大生命值', '%/秒'], ['spRecoveryFlat', '技力自然回复', ' 点/秒'],
+  ['defIgnorePct', '防御穿透', '%'], ['resIgnorePct', '法抗穿透', '%'],
+  ['atkPctPerEquip', '每件装备提供攻击力', '%'], ['atkPctDuringSkill', '技能期间攻击力', '%'],
+  ['lowHpDamagePct', '对生命值低于 50% 的敌人造成的伤害', '%'],
+];
+const foodNumber = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 });
+const foodSigned = (n, unit = '') => {
+  const magnitude = Math.abs(n) * (unit.startsWith('%') ? 100 : 1);
+  return `${n < 0 ? '−' : '+'}${magnitude > 0 && magnitude < 0.0001 ? '<0.0001' : foodNumber.format(magnitude)}${unit}`;
+};
+
+function ceobeFoodBonusRows(benefits) {
+  const stats = benefits?.ceobeFoodStats || {};
+  const rows = CEOBE_FOOD_STAT_LABELS.flatMap(([key, label, unit]) => {
+    const amount = stats[key];
+    if (!Number.isFinite(amount) || !amount) return [];
+    if (key === 'resIgnorePct' && amount === stats.defIgnorePct) return [];
+    const name = key === 'defIgnorePct' && amount === stats.resIgnorePct ? '全能穿透'
+      : key === 'hpRegenRatio' ? '每秒回复最大生命值' : label;
+    return [[name, foodSigned(amount, unit), amount < 0]];
+  });
+  const boost = Number.isFinite(benefits?.ceobeFoodBoost) ? Math.max(0, benefits.ceobeFoodBoost) : 0;
+  const scaleOf = (key) => {
+    const unlockBonus = benefits?.ceobeFoodSpecialBonuses?.[key];
+    return (1 + boost) * (1 + (Number.isFinite(unlockBonus) ? Math.max(0, unlockBonus) : 0));
+  };
+  const specials = [];
+  if (benefits?.ceobeFoodDeployShield === 1) {
+    const shield = Math.min(100, scaleOf('ceobeFoodDeployShield'));
+    const whole = Math.floor(shield);
+    const extra = shield - whole;
+    specials.push(['部署护盾', `每次部署或再部署获得 ${whole} 层护盾${extra ? `，另有 ${foodNumber.format(extra * 100)}% 概率再获得 1 层` : ''}；移动不触发。`]);
+  }
+  if (benefits?.ceobeFoodRepeatSkill === true) {
+    const chance = Math.min(1, CEOBE_FOOD_REPEAT_CHANCE * scaleOf('ceobeFoodRepeatSkill'));
+    specials.push(['技能重放', `技能正常结束时有 ${foodNumber.format(chance * 100)}% 概率免费重放同一技能一次；重放不再判定。`]);
+  }
+  if (benefits?.ceobeFoodSkillAttack === true) {
+    const gain = CEOBE_FOOD_SKILL_ATTACK_GAIN * scaleOf('ceobeFoodSkillAttack');
+    specials.push(['技能攻击成长', `技能期间每次攻击后攻击力 ${foodSigned(gain, '%')}，可叠加至本场战斗结束。`]);
+  }
+  if (benefits?.ceobeFoodBurn === true) {
+    const ratioPct = 2 * scaleOf('ceobeFoodBurn');
+    specials.push(['灼燃损伤', `伤害结算后，对仍存活的敌人额外积累相当于该次伤害 ${foodNumber.format(ratioPct)}% 的灼燃损伤。`]);
+  }
+  if (benefits?.ceobeFoodElementImmune === true) specials.push(['元素免疫', '免疫元素损伤。']);
+  return { rows, specials, boost };
+}
+
+function CeobeFoodTrait({ food, benefits }) {
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
+  const exp = food?.exp ?? 0;
+  const tasted = Array.isArray(food?.tasted) ? food.tasted.length : 0;
+  const { level, tier, levelExp, nextExp, futureBonus: future, allBonus: all } = {
+    ...ceobeFoodLevel(exp), ...food,
+  };
+  const value = Math.max(0, Math.min(nextExp, levelExp));
+  const progressPct = value / nextExp * 100;
+  const addedBonds = expanded ? CEOBE_BOND_MILESTONES.flatMap(([at, names]) => level >= at ? names : []) : [];
+  const { rows, specials, boost } = expanded ? ceobeFoodBonusRows(benefits) : { rows: [], specials: [], boost: 0 };
+  return html`<div class="dceobe" data-trait=${CEOBE_BOND} data-ceobe-food-level=${level}>
+    <div class="dceobe__summary">
+      <button type="button" class="dceobe__level" aria-label=${`刻俄伯等级 ${level}，等级效果和食物加成`}
+          aria-expanded=${String(expanded)} aria-controls=${panelId}
+          onKeyDown=${(e) => { if (e.key === ' ' || e.key === 'Enter') e.stopPropagation(); }}
+          onClick=${() => setExpanded(open => !open)}>
+        <b class="num">LV ${foodNumber.format(level)}</b><span>${expanded ? '收起' : '等级效果'}</span>
+        <i class="dceobe__arrow" aria-hidden="true"></i>
+      </button>
+      <div class="dceobe__xp">
+        <div class="dceobe__xp-label"><span>升级经验</span><b class="num">${foodNumber.format(value)} / ${foodNumber.format(nextExp)} XP</b></div>
+        <div class="dceobe__track" role="progressbar" aria-label="升级经验" aria-valuemin="0"
+            aria-valuemax=${nextExp} aria-valuenow=${value}>
+          <span style=${`width:${progressPct}%`}></span>
+        </div>
+      </div>
+    </div>
+    <p class="dceobe__meta"><span>喂食获得经验；每个休整期开始时额外获得等于当前回合数的经验</span><span>累计 <b class="num">${foodNumber.format(exp)} XP</b></span><span>已尝 <b class="num">${tasted} / ${CEOBE_FOOD_IDS.length}</b> 种</span></p>
+    <div id=${panelId} class="dceobe__panel" role="region" aria-label="等级效果与食物加成" hidden=${!expanded}>
+      ${expanded ? html`
+        <section class="dceobe__group">
+          <h4>当前等级效果</h4>
+          <ul class="dceobe__effects">
+            <li>当前等阶：<b>${tier} 阶</b>${level === 1 ? '，暂无额外等级效果。' : '。'}</li>
+            ${level >= 2 ? html`<li>每回合首次购买食物，少花 <b>1</b> 资金。</li>` : null}
+            ${level >= 4 ? html`<li>本局每份食物永久少花 <b>1</b> 资金，与首次购买的减免叠加。</li>` : null}
+            ${level >= 5 ? html`<li>在原格进阶，保留装备和所有已有加成。</li>` : null}
+            ${addedBonds.length ? html`<li>成长追加盟约：<b>${addedBonds.join('、')}</b>。</li>` : null}
+            ${future > 0 ? html`<li>之后吃下的食物，数值效果提升 <b>${foodSigned(future, '%')}</b>。</li>` : null}
+            ${all > 0 ? html`<li>已吃下和之后吃下的食物，数值效果均提升 <b>${foodSigned(all, '%')}</b>。</li>` : null}
+            ${level >= 7 ? html`<li>每个休整期开始时获得 <b>2</b> 份随机食物。</li>` : null}
+          </ul>
+        </section>
+        <section class="dceobe__group">
+          <h4>成长解锁</h4>
+          <ul class="dceobe__milestones">
+            <li><b>LV 2</b><span>升至 2 阶；每回合首次购买食物，少花 1 资金</span></li>
+            <li><b>LV 3</b><span>升至 3 阶；之后吃下的食物，数值效果提升 10%</span></li>
+            ${CEOBE_BOND_MILESTONES.map(([at, names]) => html`<li key=${at}>
+              <b>LV ${at}</b><span>升至 ${at} 阶 · 加入 ${names.map(name => html`<span key=${name} class="dceobe__bond" data-unlocked=${String(level >= at)}>${name}</span>`)} 盟约
+              ${at === 4 ? html`<span>；本局每份食物永久少花 1 资金，与首次购买的减免叠加</span>` : null}
+              ${at === 5 ? html`<span>；原地进阶，保留装备和全部已有加成</span>` : null}
+              ${at === 6 ? html`<span>；之后吃下的食物，数值效果提升幅度从 10% 提高至 20%</span>` : null}</span>
+            </li>`)}
+            <li><b>LV 7</b><span>升至 7 阶；已吃下和之后吃下的食物，数值效果均提升 50%；每个休整期开始时获得 2 份随机食物</span></li>
+            <li><b>LV 8+</b><span>保持 7 阶，每 ${CEOBE_FOOD_CONFIG.endlessLevelExp} XP 升一级，已吃下和之后吃下的食物，数值效果的提升幅度每级再增加 10 个百分点</span></li>
+          </ul>
+        </section>
+        <section class="dceobe__group">
+          <h4>已获得的食物加成</h4>
+          ${rows.length ? html`<dl class="dceobe__stats">${rows.map(([label, amount, negative]) => html`
+            <div key=${label + amount}><dt>${label}</dt><dd class=${cx('num', negative && 'is-negative')}>${amount}</dd></div>`)}
+          </dl>` : null}
+          ${specials.length ? html`<ul class="dceobe__effects">${specials.map(([label, desc]) => html`
+            <li key=${label}><b>${label}</b>：${desc}</li>`)}
+          </ul>` : null}
+          ${!rows.length && !specials.length ? html`<p>尚未获得食物属性或特殊效果。</p>` : null}
+          ${boost > 0 ? html`<p class="dceobe__note">已获食物数值的全局增幅 <b>${foodSigned(boost, '%')}</b>，已计入上方结果。</p>` : null}
+          <p class="dceobe__note">属性栏显示叠加后的食物数值；同种特殊效果不会重复解锁，免疫不受数值增幅影响。</p>
+        </section>` : null}
+    </div>
+  </div>`;
+}
+
 function TwinsTrait({ lemuen, progress }) {
   if (lemuen) {
     const task = progress.angelGranted ? '已获得专属新约能天使。' : `累计实耗 ${LATERANO_TWINS_UNLOCK_AMMO} 发弹药后，获得专属 7 阶新约能天使，每局一次。`;
@@ -472,13 +613,17 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, onDe
   const lo = si ? standInLoadout(si, getChess, data.get('backups'))
     : c.fixedCultivation ? null : chessLoadout(c, loadout, getChess, { ...(cultOpts || {}), effects: data.get('effects') });
   const equipCap = equipmentCapacity(c, data.get('config')?.economy?.equipPerChess);
+  const foodSlots = ceobeFoodSlotCount({ kind: 'chess', id: c.chessId });
+  const foodSlotLine = foodSlots ? html`<p class="dfoodslot" data-food-slot-count=${foodSlots}><b>喂食专用格 ×${foodSlots}</b><span>只接受食物，喂食后立即空出。</span></p>` : null;
   // stats / talents the unit fights with: the chosen module's (or none — statsBase) for an elite (DESIGN §16)
   const fr = lo?.record || body;
   const golden = !!(c.isGolden || piece?.golden);
-  const sk = lo?.skill || body.skill || null;
+  const ceobe = c.chessId === CEOBE_ID;
+  const currentCeobeSkill = ceobe && Number.isInteger(unit?.skillIndex) && body.skills?.find(sk => sk.index === unit.skillIndex);
+  const sk = currentCeobeSkill || lo?.skill || body.skill || null;
   const twinsAngel = c.baseId === LATERANO_TWINS_ANGEL_ID;
   // A non-default or fixed skill missing from the manifest falls back to its slot letter.
-  const skIcon = sk && (twinsAngel || (lo && !lo.defaultSkill)) ? skillRecordIconUrl(m, sk, { empty: false }) : skillIconUrl(m, body);
+  const skIcon = sk && (ceobe || twinsAngel || (lo && !lo.defaultSkill)) ? skillRecordIconUrl(m, sk, { empty: false }) : skillIconUrl(m, body);
   const skSlot = sk && Number.isInteger(sk.index) ? `S${sk.index + 1}` : null;
   const nativeTrait = (c.garrisonIds ?? []).map(id => data.lookup('garrisons', id)).find(g => g && !g.operatorTrait);
   const customTraits = body.noOperatorTrait ? [] : Object.values(data.get('garrisons') ?? {}).filter(g => g.operatorTrait?.charId === body.charId && g.operatorTrait.elite === golden);
@@ -498,7 +643,11 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, onDe
     if (index !== -1) bondIds.splice(index, 1);
   }
   const slotPolicy = morphSlotPolicy(morphMode === 'plus' ? 'plus' : 'official', (it) => !!getItem(typeof it === 'string' ? it : it?.id)?.canGiveBond);
-  const grantedIds = bondIds.filter((b) => b !== LATERANO_TWINS_BOND && !c.bonds?.includes(b));
+  const ceobeBond = ceobe && bonds?.some((b) => b?.bondId === CEOBE_BOND);
+  const ceobeBondIndex = bondIds.indexOf(CEOBE_BOND);
+  if (ceobeBond && ceobeBondIndex < 0) bondIds.push(CEOBE_BOND);
+  if (!ceobeBond && ceobeBondIndex >= 0) bondIds.splice(ceobeBondIndex, 1);
+  const grantedIds = bondIds.filter((b) => b !== LATERANO_TWINS_BOND && b !== CEOBE_BOND && !c.bonds?.includes(b));
   if (!bondIds.includes(YAN_SEASONS_BOND) && YAN_SEASONS_OPERATORS.has(c.charId)
       && bonds?.some((b) => b.bondId === YAN_SEASONS_BOND)) bondIds.push(YAN_SEASONS_BOND);
   const sell = Number.isFinite(piece?.sellPrice) ? piece.sellPrice : (c.sellPrice ?? 1);
@@ -534,10 +683,14 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, onDe
   const wolfCounter = c.charId === LONE_WOLF_CHAR && !si && !diy && !c.isDiy && !c.diyFor && Number.isFinite(loneWolf?.damage)
     ? html`<p class="dgarrison__text" data-trait=${LONE_WOLF_CARD}><b>${LONE_WOLF_CARD}</b> · 累计伤害 <b class="num">${Math.floor(loneWolf.damage).toLocaleString('en-US')} / ${LONE_WOLF_DAMAGE.toLocaleString('en-US')}</b></p>`
     : null;
+  const specialTrait = ceobe
+    ? html`<${CeobeFoodTrait} key=${`${ownerId ?? ''}:${piece?.uid ?? unit?.uid ?? unit?.id ?? ''}`}
+        food=${piece?.ceobeFood ?? unit?.ceobeFood} benefits=${piece?.ceobeFoodBenefits ?? unit?.ceobeFoodBenefits} />`
+    : wolfCounter;
   const garrisonPiece = unitGarrisonTags ? { garrisonTags: unitGarrisonTags } : piece;
   blocks.garrison = garrisons.length
-    ? garrisons.map((garrison, index) => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} m=${m} piece=${garrisonPiece}>${index === 0 ? wolfCounter : null}<//>`)
-    : wolfCounter ? html`<${GarrisonBlock} key="lone-wolf">${wolfCounter}<//>` : null;
+    ? garrisons.map((garrison, index) => html`<${GarrisonBlock} key=${garrison.garrisonId} garrison=${garrison} m=${m} piece=${garrisonPiece}>${index === 0 ? specialTrait : null}<//>`)
+    : specialTrait ? html`<${GarrisonBlock} key=${ceobe ? CEOBE_BOND : 'lone-wolf'}>${specialTrait}<//>` : null;
   blocks.trait = c.chessId === YAN_SEASONS_CHONGYUE_ID
     ? html`<p key="trait" class="dtrait"><${Icon} name="info" /><span>累计击杀 ${YAN_SEASONS_REWARDS.map(([kills]) => kills).join(' / ')} 名敌人时，依次获得余、黍、夕；${YAN_SEASONS_REWARDS.at(-1)[0]} 击杀任务结算时，重岳升为 7 阶。炎每 4 层，重岳获得 +2 攻速和 +1% 攻击力。${Number.isInteger(yanSeasonsKills) ? ` 当前累计：${yanSeasonsKills}。` : ''}</span></p>`
     : body.trait?.desc ? html`<p key="trait" class="dtrait"><${Icon} name="info" /><${RichText} text=${traitText(body, golden, lo)} /></p>` : null;
@@ -550,7 +703,7 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, onDe
       <div class="dskill" data-skill=${sk.skillId || ''}>
         <${Img} src=${skIcon} class="dskill__icon" fallback=${html`<span class="dskill__icon dskill__icon--empty">${skSlot ? html`<b class="num">${skSlot}</b>` : null}</span>`} />
         <div class="dskill__meta">
-          <b class="dskill__name">${skSlot && (twinsAngel || (lo?.choices || 0) > 1) ? html`<span class="dskill__slot num" title=${t('技能 {skSlot}', { skSlot })}>${skSlot}</span>` : null}${sk.name}${lo && !lo.defaultSkill && !si ? html`<span class="dtag-loadout" title=${t('干员调配中选择的技能')}>${t('已调配')}</span>` : null}</b>
+          <b class="dskill__name">${skSlot && (ceobe || twinsAngel || (lo?.choices || 0) > 1) ? html`<span class="dskill__slot num" title=${t('技能 {skSlot}', { skSlot })}>${skSlot}</span>` : null}${sk.name}${lo && !lo.defaultSkill && !si ? html`<span class="dtag-loadout" title=${t('干员调配中选择的技能')}>${t('已调配')}</span>` : null}</b>
           <div class="dskill__tags">${skillTags(sk)}</div>
         </div>
       </div>
@@ -569,10 +722,12 @@ export function ChessDetail({ chess, piece, unit, snapHp, editable, onSell, onDe
   // (a 变形同构体 / bond item row shows its pairing against what this operator carries: ItemRow `carried`)
   blocks.equip = piece?.kind === 'chess' ? html`<${Section} key="equip" title=${t('装备')} micro=${`EQUIP ${slotPolicy.slotsUsed(items)}/${slotPolicy.slotCap(equipCap)}`} class="dsec--equip">
       ${items.length ? items.map((it) => html`<${ItemRow} key=${it.uid} itemId=${it.id} progress=${it.progress} showTag=${it.showTag} carried=${items} off=${offBonds} mode=${morphMode} uid=${it.uid} onUnequip=${onUnequip} onDestroy=${onDestroy} />`) : html`<p class="t-dim dempty">${t('拖拽装备至该干员以配发（最多 {max} 件）', { max: equipCap })}</p>`}
+      ${foodSlotLine}
     <//>`
     // no own piece (a teammate's unit, a bond popup's 变形同构体 row): what it carries, read-only
-    : !piece && carried.length ? html`<${Section} key="equip" title=${t('装备')} micro=${`EQUIP ${slotPolicy.slotsUsed(carried)}/${slotPolicy.slotCap(equipCap)}`} class="dsec--equip">
+    : !piece && (carried.length || foodSlots) ? html`<${Section} key="equip" title=${t('装备')} micro=${`EQUIP ${slotPolicy.slotsUsed(carried)}/${slotPolicy.slotCap(equipCap)}`} class="dsec--equip">
       ${carried.map((id, i) => html`<${ItemRow} key=${`${i}:${id}`} itemId=${id} progress=${unitItemProgress?.filter(p => p.id === id)[carried.slice(0, i).filter(x => x === id).length]} carried=${carried} off=${offBonds} mode=${morphMode} />`)}
+      ${foodSlotLine}
     <//>` : null;
   const talents = chessTalents(fr);
   blocks.talents = talents.length ? html`<${Section} key="talents" title=${t('天赋')} micro="TALENT" class="dsec--talent">
@@ -602,7 +757,7 @@ export function ItemDetail({ item, piece, progress = piece?.progress, onDestroy,
       <div class=${cx('dhead__icon', item.isGolden && 'is-golden')}><${Img} src=${itemIconUrl(m, item)} fallback=${html`<${GIcon} name="bolt" />`} /></div>
       <div class="dhead__info">
         <div class="dhead__chips"><${DetailTierChip} tier=${item.tier} golden=${item.isGolden} />${item.isGolden ? html`<span class="dtag-elite">${t('进阶')}</span>` : null}
-          <span class="dtag-kind">${item.itemType === 'MAGIC' ? t('奇术') : t('装备')}</span></div>
+          <span class="dtag-kind">${item.itemType === 'FOOD' ? '食物' : item.itemType === 'MAGIC' ? t('奇术') : t('装备')}</span></div>
         <h3 class="dhead__name">${item.name}</h3>
         ${item.flavor ? html`<span class="dhead__flavor">${item.flavor}</span>` : null}
       </div>
@@ -612,11 +767,13 @@ export function ItemDetail({ item, piece, progress = piece?.progress, onDestroy,
     ${item.canGiveBond && morphMode === 'plus' ? html`<p class="dhint" data-testid="morph-free"><${Icon} name="info" />${t('不占装备格')}</p>` : null}
     ${!item.canGiveBond && item.giveBondId ? html`<${MorphGrantLine} item=${item} off=${offBonds} mode=${morphMode} />` : null}
     ${item.note ? html`<p class="dhint dhint--rule"><${Icon} name="info" />${item.note}</p>` : null}
-    ${item.itemType === 'MAGIC'
+    ${item.itemType === 'FOOD'
+      ? html`<p class="dhint"><${Icon} name="info" />拖拽至干员身上喂食，配发后立即消耗。刻俄伯可用喂食专用格；其他干员需有空闲装备格。</p>`
+      : item.itemType === 'MAGIC'
       ? html`<p class="dhint"><${Icon} name="info" />${t('将其拖拽至战场上的格子使用')}</p>`
       : html`<p class="dhint"><${Icon} name="info" />${unequipAllowed ? t('拖拽至干员身上进行配发（装备容量依干员而定）') : t('拖拽至干员身上进行配发（装备容量依干员而定，配发后无法卸下）')}${item.mergeable ? t('；2 件相同装备自动合成进阶装备') : ''}</p>`}
     ${item.shopExcluded ? html`<p class="dhint dhint--source"><${Icon} name="info" />${t('调度中心不出售 · 获取途径：{source}', { source: item.shopExcludedBy || t('效果获得') })}</p>` : null}
-    ${piece && onDestroy ? html`<div class="dactions"><${Button} variant="amber" onClick=${() => onDestroy(piece)}>${t('出售')}<span class="dsell num">+1</span><//></div>` : null}`;
+    ${piece && onDestroy ? html`<div class="dactions"><${Button} variant="amber" onClick=${() => onDestroy(piece)}>${item.itemType === 'FOOD' ? '丢弃' : html`${t('出售')}<span class="dsell num">+1</span>`}<//></div>` : null}`;
 }
 
 function EnemyDetail({ enemy, snapHp, count, live = null }) {

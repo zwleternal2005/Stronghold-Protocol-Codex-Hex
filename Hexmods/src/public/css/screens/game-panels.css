@@ -223,6 +223,52 @@
 .ditem__progress { display: flex; gap: .08rem; align-items: baseline; margin: .04rem 0 0; font-size: calc(.13 * var(--t)); color: var(--text-lo); }
 .ditem__progress strong { color: var(--mint-500); font-family: var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dempty { font-size: calc(.14 * var(--t)); }
+.dfoodslot { display: flex; flex-wrap: wrap; align-items: baseline; gap: .03rem .1rem; padding: .06rem .1rem; border: 1px dashed #ab7be6a8; background: linear-gradient(135deg, #ab7be621, #ffd76a18); color: var(--text-lo); font-size: calc(.14 * var(--t)); }
+.dfoodslot b { color: #ffd76a; font-weight: 700; }
+/* 刻俄伯：可展开的等级特质与食物收益。 */
+.dceobe {
+  --food-gold: #ffd76a; --food-purple: #c3a2f3;
+  display: grid; gap: .08rem; min-width: 0; padding: .09rem;
+  border: .01rem solid #ab7be66e; background: linear-gradient(125deg, #261d32, #201d17);
+  color: var(--text-hi); font-size: calc(.14 * var(--t)); line-height: 1.5;
+}
+.dceobe__summary { display: flex; align-items: center; gap: .11rem; }
+.dceobe__level {
+  flex: none; display: grid; grid-template-columns: auto auto; justify-items: start; align-items: center;
+  gap: 0 .06rem; min-height: .48rem; padding: .04rem .1rem; text-align: left;
+  color: var(--food-gold); background: #17121f; border: .01rem solid #c3a2f3a8; cursor: pointer;
+}
+.dceobe__level:hover, .dceobe__level[aria-expanded="true"] { background: #31233d; border-color: var(--food-gold); }
+.dceobe__level:focus-visible { outline: .02rem solid var(--food-gold); outline-offset: .02rem; }
+.dceobe__level > b { grid-column: 1 / -1; font-size: calc(.19 * var(--t)); line-height: 1.2; }
+.dceobe__level > span { color: var(--food-purple); font-size: calc(.12 * var(--t)); }
+.dceobe__arrow { width: .055rem; height: .055rem; border: solid currentColor; border-width: 0 .012rem .012rem 0; transform: rotate(45deg); }
+.dceobe__level[aria-expanded="true"] .dceobe__arrow { transform: rotate(225deg); }
+.dceobe__xp { display: grid; flex: 1; min-width: 0; gap: .035rem; }
+.dceobe__xp-label, .dceobe__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .02rem .1rem; }
+.dceobe__xp-label { justify-content: space-between; }
+.dceobe__xp-label b { color: var(--food-gold); }
+.dceobe__track { height: .11rem; background: #0f0c14; border: .01rem solid #ab7be66e; }
+.dceobe__track > span { display: block; height: 100%; background: linear-gradient(90deg, #ab7be6, var(--food-gold)); }
+.dceobe__meta, .dceobe__note { color: var(--text-md); font-size: calc(.13 * var(--t)); }
+.dceobe__meta b { color: var(--text-hi); }
+.dceobe__panel { display: grid; gap: .09rem; border-top: .01rem solid #ab7be66e; padding-top: .09rem; }
+.dceobe__panel[hidden] { display: none; }
+.dceobe__group { display: grid; gap: .055rem; min-width: 0; padding: .07rem .09rem; background: #120f17a6; }
+.dceobe__group h4 { margin: 0; color: var(--food-gold); font-size: calc(.15 * var(--t)); }
+.dceobe__effects, .dceobe__milestones { display: grid; gap: .035rem; margin: 0; padding: 0; list-style: none; }
+.dceobe__effects b { color: var(--food-purple); }
+.dceobe__milestones li { display: grid; grid-template-columns: 4em minmax(0, 1fr); align-items: baseline; }
+.dceobe__milestones li > b { color: var(--food-purple); }
+.dceobe__bond { display: inline-block; margin-right: .04rem; padding: 0 .04rem; border: .01rem solid #ab7be66e; color: var(--text-md); }
+.dceobe__bond[data-unlocked="true"] { color: var(--food-gold); border-color: #ffd76a80; background: #ffd76a15; }
+.dceobe__stats { display: grid; gap: .025rem; margin: 0; }
+.dceobe__stats > div {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .07rem; align-items: baseline; padding: .025rem .05rem;
+  background: #ab7be612;
+}
+.dceobe__stats dd { margin: 0; color: var(--food-gold); }
+.dceobe__stats dd.is-negative { color: #ffb0b0; }
 .dhint { display: flex; align-items: flex-start; gap: .06rem; font-size: calc(.14 * var(--t)); color: var(--text-lo); line-height: 1.6; }
 .dhint .icon { width: .16rem; height: .16rem; margin-top: .03rem; flex: none; }
 /* a merge-completing shop / reward card's 可晋升 destination (the tag's colour; touch shows no title — QA 6b) */
